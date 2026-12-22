@@ -255,6 +255,7 @@ function applySessionSnapshot(state) {
 
   roundNumber = Math.max(0, Math.round(Number(state.roundNumber || 0)));
   setupCompleted = state.setupCompleted === true;
+  hostSpinPaused = state.hostPaused === true;
   eliminated = new Set(Array.isArray(state.eliminatedIds) ? state.eliminatedIds.map(String) : []);
   playerStats = state.playerStats && typeof state.playerStats === "object" ? state.playerStats : {};
   playerMultipliers = state.playerMultipliers && typeof state.playerMultipliers === "object" ? state.playerMultipliers : {};
@@ -277,7 +278,7 @@ function applySessionSnapshot(state) {
 
   targetResult.textContent = shockers.length ? `${shockers.length} collars loaded` : "No collars found";
   fateResult.textContent = "Waiting...";
-  setMainResult(roundNumber > 0 ? `Restored round ${roundNumber}` : "Ready");
+  setMainResult(hostSpinPaused ? "Paused by host" : roundNumber > 0 ? `Restored round ${roundNumber}` : "Ready");
   renderPlayers();
   redrawAllWheels();
 }

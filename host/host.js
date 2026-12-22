@@ -458,7 +458,7 @@ async function load() {
     document.getElementById("roundLine").textContent = `Round ${data.roundNumber ?? 0}`;
     const pauseBtn = document.getElementById("hostPauseToggleBtn");
     if (pauseBtn) {
-      pauseBtn.textContent = data.hostPaused ? "Resume" : "Pause";
+      pauseBtn.textContent = data.hostPaused ? "Resume new rounds" : "Pause new rounds";
       pauseBtn.dataset.command = data.hostPaused ? "resume" : "pause";
     }
     renderPlayers(data.players || []);

@@ -208,14 +208,21 @@ function applyPendingModifiersAfterTarget(roundState, targetPicked, targets) {
   return { targetPicked, targets };
 }
 
+// The server stores the pause, so a reloaded page follows it too. A pause only blocks new rounds.
+function syncHostPause(paused) {
+  if (paused === hostSpinPaused) return;
+  hostSpinPaused = paused;
+  log(paused ? "Host paused the game. A running round will finish." : "Host resumed the game.");
+  if (!roundInProgress) setMainResult(paused ? "Paused by host" : "Ready");
+}
+
 async function pollHostSpinnerCommands() {
   try {
     const res = await fetch("/api/host/spinner-commands", { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) return;
+    syncHostPause(data.hostPaused === true);
     for (const cmd of data.commands || []) {
-      if (cmd.command === "pause") { hostSpinPaused = true; setMainResult("Paused by host"); log("Host command: pause."); }
-      if (cmd.command === "resume") { hostSpinPaused = false; setMainResult("Ready"); log("Host command: resume."); }
       if (cmd.command === "spin") {
         log("Host command: spin requested.");
         if (canStartRound() && !hostSpinPaused) spinRound();
