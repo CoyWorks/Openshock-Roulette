@@ -515,7 +515,7 @@ var server = http.createServer(async (req, res) => {
       const pending = (state.hostCommands || []).filter(c => c.status === "pending");
       state.hostCommands = (state.hostCommands || []).map(c => c.status === "pending" ? { ...c, status: "consumed", consumedAt: new Date().toISOString() } : c).slice(-50);
       writeSessionState(state);
-      return sendJson(res, 200, { commands: pending });
+      return sendJson(res, 200, { commands: pending, hostPaused: state.hostPaused === true });
     }
 
     if (url.pathname === "/api/host/stop-all" && req.method === "POST") {

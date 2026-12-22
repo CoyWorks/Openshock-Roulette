@@ -105,13 +105,14 @@ function applyPendingModifiersBeforeTarget(roundState) {
       }
     }
     if (mod.type === "shieldNextRound" && mod.targetPlayerId) {
+      // Always used up after this round, also when it did not have to block anything.
       roundState.excludeTargetIds.add(String(mod.targetPlayerId));
+      roundState.shieldedPlayerIds.add(String(mod.targetPlayerId));
       markRoundModifierConsumed(roundState, mod, "shield applied");
       log(`Pending modifier: ${getShockerName(mod.targetPlayerId, mod.targetPlayerId)} is shielded this round.`);
     }
     if (mod.type === "immunityNextRound" && mod.targetPlayerId) {
-      roundState.immuneTargetIds = roundState.immuneTargetIds || new Set();
-      roundState.immuneTargetIds.add(String(mod.targetPlayerId));
+      roundState.immunePlayerIds.add(String(mod.targetPlayerId));
       log(`Pending modifier: ${getShockerName(mod.targetPlayerId, mod.targetPlayerId)} has immunity this round.`);
     }
     if (mod.type === "forcedDoubleShockNextRound" && mod.targetPlayerId) {
@@ -192,20 +193,76 @@ function applyPendingModifiersAfterTarget(roundState, targetPicked, targets) {
         log(`${bodyguard.name} bodyguards ${protectedPlayer?.name || protectedId}.`);
       }
     }
-    if ((mod.type === "mercyNextRound" || mod.type === "blessingNextRound") && mod.targetPlayerId && targets.some(t => t.id === String(mod.targetPlayerId))) {
-      const cap = normalizeFateCap(mod.capFateMax || "low");
-      if (cap !== null) roundState.capFateMax = roundState.capFateMax === null ? cap : Math.min(roundState.capFateMax, cap);
-      if (Number(mod.valueOffset || 0)) roundState.valueOffset += Number(mod.valueOffset || 0);
-      markRoundModifierConsumed(roundState, mod, "blessing/mercy applied");
-      log(`Blessing/Mercy applied to ${mod.targetPlayerId}.`);
-    }
-    if (mod.type === "curseNextRound" && mod.targetPlayerId && targets.some(t => t.id === String(mod.targetPlayerId))) {
-      roundState.valueOffset += Number(mod.valueOffset || 10);
-      markRoundModifierConsumed(roundState, mod, "curse applied");
-      log(`Curse applied to ${mod.targetPlayerId}.`);
-    }
   }
   return { targetPicked, targets };
+}
+
+function protectedPlayerIds(roundState) {
+  return [...new Set([...roundState.shieldedPlayerIds, ...roundState.immunePlayerIds])];
+}
+
+// Shield goes first, so an Immunity token is only used up when it really blocked something.
+function useProtection(roundState, playerId) {
+  const id = String(playerId);
+  if (roundState.shieldedPlayerIds.has(id)) {
+    log(`Shield protected ${getShockerName(id, id)}.`);
+    return "SHIELD";
+  }
+  const immunity = (roundState.pendingRoundModifiers || []).find(mod => mod.type === "immunityNextRound" && String(mod.targetPlayerId) === id);
+  if (!roundState.consumedModifierIds.has(String(immunity?.id))) {
+    markRoundModifierConsumed(roundState, immunity, "immunity applied");
+    log(`Immunity protected ${getShockerName(id, id)}.`);
+  }
+  return "IMMUNITY";
+}
+
+// Protection works on the final targets, so it does not matter which card, token or wheel picked them.
+function removeProtectedTargets(roundState, targets) {
+  const protectedIds = new Set(protectedPlayerIds(roundState));
+  const labels = targets.filter(target => protectedIds.has(String(target.id))).map(target => useProtection(roundState, target.id));
+  return { targets: targets.filter(target => !protectedIds.has(String(target.id))), label: labels.includes("SHIELD") ? "SHIELD" : "IMMUNITY" };
+}
+
+// Runs once the final targets are known. These effects belong to one player, not to the whole round.
+function applyPlayerValueModifiers(roundState, targets) {
+  roundState.playerEffects = new Map();
+  for (const mod of roundState.pendingRoundModifiers || []) {
+    const protects = mod.type === "mercyNextRound" || mod.type === "blessingNextRound";
+    if (!protects && mod.type !== "curseNextRound") continue;
+    const player = targets.find(target => String(target.id) === String(mod.targetPlayerId));
+    if (!player) continue;
+    const effect = roundState.playerEffects.get(String(player.id)) || { offset: 0, cap: null };
+    if (protects) {
+      const cap = normalizeFateCap(mod.capFateMax || "low");
+      if (cap !== null) effect.cap = effect.cap === null ? cap : Math.min(effect.cap, cap);
+      effect.offset += Number(mod.valueOffset || 0);
+    } else {
+      effect.offset += Number(mod.valueOffset || 10);
+    }
+    roundState.playerEffects.set(String(player.id), effect);
+    markRoundModifierConsumed(roundState, mod, protects ? "blessing/mercy applied" : "curse applied");
+    log(`${protects ? "Blessing/Mercy" : "Curse"} applied to ${player.name}.`);
+  }
+  // With one target, the fate wheel can show the lower range as well.
+  roundState.wheelCap = targets.length === 1 ? roundState.playerEffects.get(String(targets[0].id))?.cap ?? null : null;
+}
+
+// A cap is a hard limit, so it is applied after every multiplier and offset.
+function finalValueForPlayer(roundState, rolledValue, playerId) {
+  if (!(rolledValue > 0)) return 0;
+  const effect = roundState.playerEffects?.get(String(playerId));
+  const limits = [Math.min(100, Number(config?.safety?.serverMaxShockIntensity ?? 99)), roundState.capFateMax, effect?.cap]
+    .filter(limit => limit !== null && limit !== undefined);
+  const value = Math.round(rolledValue * Number(roundState.valueMultiplier || 1) + Number(roundState.valueOffset || 0) + Number(effect?.offset || 0));
+  return Math.min(Math.max(1, value), Math.max(0, Math.min(...limits)));
+}
+
+// The server stores the pause, so a reloaded page follows it too. A pause only blocks new rounds.
+function syncHostPause(paused) {
+  if (paused === hostSpinPaused) return;
+  hostSpinPaused = paused;
+  log(paused ? "Host paused the game. A running round will finish." : "Host resumed the game.");
+  if (!roundInProgress) setMainResult(paused ? "Paused by host" : "Ready");
 }
 
 async function pollHostSpinnerCommands() {
@@ -213,9 +270,8 @@ async function pollHostSpinnerCommands() {
     const res = await fetch("/api/host/spinner-commands", { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) return;
+    syncHostPause(data.hostPaused === true);
     for (const cmd of data.commands || []) {
-      if (cmd.command === "pause") { hostSpinPaused = true; setMainResult("Paused by host"); log("Host command: pause."); }
-      if (cmd.command === "resume") { hostSpinPaused = false; setMainResult("Ready"); log("Host command: resume."); }
       if (cmd.command === "spin") {
         log("Host command: spin requested.");
         if (canStartRound() && !hostSpinPaused) spinRound();

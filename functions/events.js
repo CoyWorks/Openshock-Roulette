@@ -175,7 +175,9 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
       body: JSON.stringify({
         effects,
         targetPlayerIds: (targets || []).map(player => player.id),
+        protectedPlayerIds: protectedPlayerIds(roundState),
         rolledValue: Number(rolledValue || 0),
+        rolledValueByPlayerId: roundState.valueByPlayerId || {},
         mode: Number(rolledValue || 0) === 0 ? "vibe" : "normal",
         shockDurationMs: duration,
         outputRunToken
@@ -183,6 +185,7 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Device-aware event effect failed");
+    for (const id of data.blockedPlayerIds || []) useProtection(roundState, id);
     for (const item of data.delivery?.failures || []) reportOutputFailure(item.playerName, item.failures);
     log(`Device-aware event effects started: ${effects.map(effect => effect.type).join(", ")}.`);
     return data;
@@ -204,7 +207,7 @@ function cardAffects(card, wheel) {
     "forceLeastVibedTarget", "forceMostVibedTarget", "forceLowestIntensityTarget", "forceHighestIntensityTarget",
     "forceLongestNotSelectedTarget", "forceLongestNotShockedTarget", "forceTargetBySelector",
     "multiplyTargetWeight", "disableTargetType", "addVirtualTarget", "sharePain", "bodyguard", "duel", "groupVoteTarget",
-    "chooseTargetByTarget", "targetChoosesOpponent"
+    "chooseTargetByTarget", "targetChoosesOpponent", "mutualDestruction"
   ];
   const fateEffects = [
     "forceVibrateOnly", "forceControlType", "disableFate", "multiplyFateWeight", "capFateMax",
@@ -303,6 +306,8 @@ async function runPreRoundEvent(pendingRoundModifiers = []) {
     deviceEffects: [],
     consumedModifierIds: new Set(),
     failedTargetIds: new Set(),
+    shieldedPlayerIds: new Set(),
+    immunePlayerIds: new Set(),
     outputFailed: false,
     guaranteedTargets: [],
     virtualTargets: []
@@ -422,7 +427,7 @@ function applyEventEffects(card, roundState) {
     if (effect.type === "doubleTarget") roundState.extraRandomTargets = Math.max(roundState.extraRandomTargets || 0, 1);
     if (effect.type === "addRandomTargets") roundState.extraRandomTargets = Math.max(roundState.extraRandomTargets || 0, Math.max(1, Number(effect.count || 1)));
 
-    if (["sharePain", "bodyguard", "duel", "chooseFateByTarget", "chooseTargetByTarget", "targetChoosesOpponent", "lastWords"].includes(effect.type)) {
+    if (["sharePain", "mutualDestruction", "bodyguard", "duel", "chooseFateByTarget", "chooseTargetByTarget", "targetChoosesOpponent", "lastWords"].includes(effect.type)) {
       roundState.postTargetEffects.push(effect);
     }
 
@@ -506,7 +511,7 @@ async function resolvePostTargetEffects(roundState, targetPicked, targets) {
       hideEventOverlay();
     }
 
-    if (effect.type === "sharePain" || effect.type === "chooseTargetByTarget") {
+    if (["sharePain", "mutualDestruction", "chooseTargetByTarget"].includes(effect.type)) {
       const pickerName = primary?.name || "Target";
       showEventOverlay(roundState.card, `${pickerName} must choose another player.`);
       const candidates = activeShockers().filter(s => !targets.some(t => t.id === s.id));

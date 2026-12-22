@@ -113,11 +113,17 @@ function delayEventRun(run, ms) {
   });
 }
 
+// Targets can have their own value, for example through a Curse or Mercy.
+function eventRolledValue(context, player) {
+  const values = context.rolledValueByPlayerId || {};
+  return Object.hasOwn(values, player.id) ? values[player.id] : context.rolledValue;
+}
+
 async function executeEventSequence(run) {
   try {
     for (let i = 0; i < run.players.length; i += 1) {
       if (run.cancelled || activeEventEffectRuns.get(run.id) !== run) break;
-      const result = await activateEventPlayer(run.players[i], run.options);
+      const result = await activateEventPlayer(run.players[i], { ...run.options, rolledValue: eventRolledValue(run.options, run.players[i]) });
       run.results.push(result);
       // A missing device must not cancel the remaining players' safe outputs.
       if (i < run.players.length - 1) await delayEventRun(run, run.delayMs);
@@ -135,7 +141,10 @@ async function startEventSequence(effect, context) {
     ...(Array.isArray(effect.excludePlayerIds) ? effect.excludePlayerIds : []),
     ...(effect.excludeTargets === true ? (context.targetPlayerIds || []) : [])
   ];
-  const candidates = await eligibleEventPlayers(provider, exclusions);
+  const eligible = await eligibleEventPlayers(provider, exclusions);
+  // Without repeats, a sequence that is long enough would have reached the protected players too.
+  const reachesEveryone = effect.allowRepeat !== true && Number(effect.count || eligible.length) >= eligible.length;
+  const candidates = withoutProtectedPlayers(eligible, context, reachesEveryone);
   if (!candidates.length) return { ok: true, skipped: true, reason: `No eligible ${provider} players` };
   const allowRepeat = effect.allowRepeat === true;
   let count = Math.max(1, Math.round(Number(effect.count || candidates.length)));
@@ -159,6 +168,7 @@ async function startEventSequence(effect, context) {
     options: {
       provider,
       rolledValue: context.rolledValue,
+      rolledValueByPlayerId: context.rolledValueByPlayerId,
       mode: effect.mode || context.mode,
       shockDurationMs,
       powerMultiplier: Number(effect.powerMultiplier ?? context.powerMultiplier ?? 1),
@@ -171,6 +181,17 @@ async function startEventSequence(effect, context) {
   run.finished = executeEventSequence(run).catch(err => console.warn(`[Events] Sequence ${id} failed: ${err.message}`));
   context.sequences?.push(run);
   return { ok: true, started: true, runId: id, provider, playerCount: ordered.length, delayMs };
+}
+
+// A random effect simply picks someone else. Protection only counts as used when it blocked an effect
+// that would have hit the player, or when nobody else was left to pick.
+function withoutProtectedPlayers(players, context, wouldHit = true) {
+  const protectedIds = new Set((context.protectedPlayerIds || []).map(String));
+  const allowed = players.filter(player => !protectedIds.has(String(player.id)));
+  if (wouldHit || !allowed.length) {
+    for (const player of players) if (protectedIds.has(String(player.id))) context.blockedPlayerIds?.add(String(player.id));
+  }
+  return allowed;
 }
 
 async function executeEventActivationEffect(effect, context) {
@@ -187,16 +208,16 @@ async function executeEventActivationEffect(effect, context) {
 
   const excludedIds = (type === "activateOtherToys" || effect.excludeTargets === true) ? targetIds : [];
   const all = await eligibleEventPlayers(provider, excludedIds);
-  if (["activateTargetDevices", "activateTargetToys", "activateTargetShocks"].includes(type)) players = all.filter(player => targetIds.includes(String(player.id)));
-  else if (["activateRandomToyPlayers", "activateRandomShockPlayers"].includes(type)) players = pickRandomPlayers(all, effect);
-  else players = all;
+  if (["activateTargetDevices", "activateTargetToys", "activateTargetShocks"].includes(type)) players = withoutProtectedPlayers(all.filter(player => targetIds.includes(String(player.id))), context);
+  else if (["activateRandomToyPlayers", "activateRandomShockPlayers"].includes(type)) players = pickRandomPlayers(withoutProtectedPlayers(all, context, false), effect);
+  else players = withoutProtectedPlayers(all, context);
 
   if (!players.length) return { ok: true, skipped: true, reason: "No eligible players", type };
   const results = [];
   for (const player of players) {
     results.push(await activateEventPlayer(player, {
       provider,
-      rolledValue: context.rolledValue,
+      rolledValue: eventRolledValue(context, player),
       mode: effect.mode || context.mode,
       shockDurationMs: context.shockDurationMs,
       powerMultiplier: Number(effect.powerMultiplier ?? context.powerMultiplier ?? 1),
@@ -263,10 +284,10 @@ function validateEventDeviceEffect(raw) {
   return effect;
 }
 
-async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolledValue = 0, mode = null, shockDurationMs = 700, outputRunToken = null } = {}, { waitForSequences = false } = {}) {
+async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], protectedPlayerIds = [], rolledValue = 0, rolledValueByPlayerId = {}, mode = null, shockDurationMs = 700, outputRunToken = null } = {}, { waitForSequences = false } = {}) {
   assertOutputRunActive(outputRunToken);
   if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
-  const context = { targetPlayerIds, rolledValue, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken, sequences: [] };
+  const context = { targetPlayerIds, protectedPlayerIds, blockedPlayerIds: new Set(), rolledValue, rolledValueByPlayerId, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken, sequences: [] };
   const results = [];
   for (const raw of Array.isArray(effects) ? effects : []) {
     assertOutputRunActive(outputRunToken);
@@ -285,7 +306,7 @@ async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolle
     if (cancelled) throw new Error(`Event sequence cancelled: ${cancelled.cancelReason || "stopped"}`);
   }
   const activations = [...results.flatMap(item => item.results || []), ...context.sequences.flatMap(run => run.results)];
-  return { ok: true, results, delivery: summarizeEventDelivery(activations) };
+  return { ok: true, results, delivery: summarizeEventDelivery(activations), blockedPlayerIds: Array.from(context.blockedPlayerIds) };
 }
 
 // Lists the players whose devices accepted the output. They are not always the selected targets.
