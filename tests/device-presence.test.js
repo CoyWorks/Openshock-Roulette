@@ -105,6 +105,64 @@ test('active template never sends another step or stop to a reused index', async
   assert.equal(r.sent.length, 1, 'old template must not stop or activate the replacement');
 });
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const stops = r => r.sent.filter(message => message.StopDeviceCmd).length;
+function startLongRun(r) {
+  assert.equal(r.ctx.startGameToyRun(r.toy, { rolledValue: 30, mode: 'normal', shockDurationMs: 100, durationMsOverride: 5000 }).started, true);
+}
+
+test('changing, disabling or removing a Toy during a run stops it', async () => {
+  const changes = {
+    multiplier: r => { r.toy.intensityMultiplier = 10; },
+    template: r => { r.toy.preferredTemplate = 'soft-wave'; },
+    roles: r => { r.cache.profiles['Toy A'].featureRoles = { motor: 'ignore' }; },
+    'device disabled': r => { r.toy.enabled = false; },
+    'player disabled': r => { r.player.enabled = false; },
+    unassigned: r => { r.player.devices = [r.shock]; }
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const r = runtime();
+    startLongRun(r);
+    change(r);
+    r.ctx.syncDevicePresence();
+    await wait(400);
+    assert.equal(stops(r), 1, name);
+    assert.ok(r.sent.at(-1).StopDeviceCmd, `${name}: the stop must be the last command`);
+  }
+});
+
+test('an old run does not stop a newer run or a new connection', async () => {
+  const newer = runtime();
+  startLongRun(newer);
+  newer.toy.intensityMultiplier = 10;
+  newer.ctx.syncDevicePresence();
+  startLongRun(newer);
+  await wait(400);
+  assert.equal(stops(newer), 0);
+  newer.ctx.cancelGameToyRun('Toy A');
+
+  const reconnected = runtime();
+  startLongRun(reconnected);
+  reconnected.setDevices([]);
+  reconnected.setDevices([{ ...reconnected.raw, OSRGeneration: 2 }]);
+  await wait(400);
+  assert.equal(stops(reconnected), 0);
+});
+
+test('a failed stop is visible in the device status', async () => {
+  const r = runtime();
+  const send = r.ctx.intifaceService.sendRaw;
+  r.ctx.intifaceService.sendRaw = async message => { if (message.StopDeviceCmd) throw new Error('StopDeviceCmd timed out'); return send(message); };
+  startLongRun(r);
+  r.toy.enabled = false;
+  r.ctx.syncDevicePresence();
+  await wait(400);
+  const last = r.ctx.lastOutputDeviceAttempt('intiface', 'Toy A');
+  assert.equal(last.mode, 'stop');
+  assert.equal(last.success, false);
+  assert.match(last.error, /may still be running/);
+});
+
 test('Stop All invalidates queued runs and in-flight setup lookups', async () => {
   const r = runtime();
   const token = r.ctx.beginOutputRun();

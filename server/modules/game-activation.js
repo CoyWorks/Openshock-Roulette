@@ -225,16 +225,27 @@ async function executeGameToyRun(run) {
     recordOutputDeviceAttempt('intiface', cacheKey, { mode: 'template', success: false, error: err.message });
     console.warn(`[Intiface] Gameplay template failed for ${cacheKey}: ${err.message}`);
   } finally {
-    // Never send an old run's Stop to a new connection or a reused DeviceIndex.
-    if (typeof presence !== 'undefined' && !presence.allowed('intiface', cacheKey, run.presenceSnapshot)) return;
+    // A Toy holds its last value, so always stop it, also when the run ended because its settings
+    // changed. Skip this only for a new connection, a reused DeviceIndex or a newer run.
     const current = activeGameToyRuns.get(cacheKey);
-    if (current?.id === run.id) {
-      activeGameToyRuns.delete(cacheKey);
-      await stopGameToyDevice(rawDevice);
-    } else if (!current) {
-      await stopGameToyDevice(rawDevice);
+    if (current?.id === run.id) activeGameToyRuns.delete(cacheKey);
+    if ((!current || current.id === run.id) && isSameToyConnection(run)) {
+      try {
+        await stopGameToyDevice(rawDevice);
+      } catch (err) {
+        recordOutputDeviceAttempt('intiface', cacheKey, { mode: 'stop', success: false, error: `Stop failed, Toy may still be running: ${err.message}` });
+        console.warn(`[Intiface] Could not stop ${cacheKey} after its run: ${err.message}`);
+      }
     }
   }
+}
+
+// Presence generations also change with settings; the index, identity and OSRGeneration do not.
+function isSameToyConnection(run) {
+  const runtime = intifaceService.snapshot();
+  if (!runtime?.ready) return false;
+  const live = (runtime.devices || []).find(item => Number(item.DeviceIndex) === Number(run.rawDevice.DeviceIndex));
+  return Boolean(live) && stableIntifaceDeviceKey(live) === run.cacheKey && live.OSRGeneration === run.connectionGeneration;
 }
 
 function startGameToyRun(device, { rolledValue, mode, shockDurationMs, requireGameIntegration = true, durationMsOverride = null, maxPowerPercentOverride = null, templateOverride = null, outputRunToken = null }) {
@@ -260,7 +271,7 @@ function startGameToyRun(device, { rolledValue, mode, shockDurationMs, requireGa
   if (maxPower <= 0) return { ok: true, skipped: true, reason: "Device multiplier is 0%", maxPowerPercent: 0, durationMs };
   cancelGameToyRun(device.id);
   const run = {
-    id: nextGameToyRunId++, cacheKey: device.id, rawDevice, template, features, maxPower, durationMs, cancelled: false
+    id: nextGameToyRunId++, cacheKey: device.id, rawDevice, connectionGeneration: rawDevice.OSRGeneration, template, features, maxPower, durationMs, cancelled: false
   };
   run.presenceSnapshot = typeof presence !== 'undefined' ? presence.snapshot() : null;
   activeGameToyRuns.set(device.id, run);
