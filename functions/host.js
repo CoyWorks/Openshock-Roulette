@@ -105,13 +105,14 @@ function applyPendingModifiersBeforeTarget(roundState) {
       }
     }
     if (mod.type === "shieldNextRound" && mod.targetPlayerId) {
+      // Always used up after this round, also when it did not have to block anything.
       roundState.excludeTargetIds.add(String(mod.targetPlayerId));
+      roundState.shieldedPlayerIds.add(String(mod.targetPlayerId));
       markRoundModifierConsumed(roundState, mod, "shield applied");
       log(`Pending modifier: ${getShockerName(mod.targetPlayerId, mod.targetPlayerId)} is shielded this round.`);
     }
     if (mod.type === "immunityNextRound" && mod.targetPlayerId) {
-      roundState.immuneTargetIds = roundState.immuneTargetIds || new Set();
-      roundState.immuneTargetIds.add(String(mod.targetPlayerId));
+      roundState.immunePlayerIds.add(String(mod.targetPlayerId));
       log(`Pending modifier: ${getShockerName(mod.targetPlayerId, mod.targetPlayerId)} has immunity this round.`);
     }
     if (mod.type === "forcedDoubleShockNextRound" && mod.targetPlayerId) {
@@ -194,6 +195,32 @@ function applyPendingModifiersAfterTarget(roundState, targetPicked, targets) {
     }
   }
   return { targetPicked, targets };
+}
+
+function protectedPlayerIds(roundState) {
+  return [...new Set([...roundState.shieldedPlayerIds, ...roundState.immunePlayerIds])];
+}
+
+// Shield goes first, so an Immunity token is only used up when it really blocked something.
+function useProtection(roundState, playerId) {
+  const id = String(playerId);
+  if (roundState.shieldedPlayerIds.has(id)) {
+    log(`Shield protected ${getShockerName(id, id)}.`);
+    return "SHIELD";
+  }
+  const immunity = (roundState.pendingRoundModifiers || []).find(mod => mod.type === "immunityNextRound" && String(mod.targetPlayerId) === id);
+  if (!roundState.consumedModifierIds.has(String(immunity?.id))) {
+    markRoundModifierConsumed(roundState, immunity, "immunity applied");
+    log(`Immunity protected ${getShockerName(id, id)}.`);
+  }
+  return "IMMUNITY";
+}
+
+// Protection works on the final targets, so it does not matter which card, token or wheel picked them.
+function removeProtectedTargets(roundState, targets) {
+  const protectedIds = new Set(protectedPlayerIds(roundState));
+  const labels = targets.filter(target => protectedIds.has(String(target.id))).map(target => useProtection(roundState, target.id));
+  return { targets: targets.filter(target => !protectedIds.has(String(target.id))), label: labels.includes("SHIELD") ? "SHIELD" : "IMMUNITY" };
 }
 
 // Runs once the final targets are known. These effects belong to one player, not to the whole round.

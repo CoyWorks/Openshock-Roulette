@@ -346,6 +346,20 @@ Examples include:
 - Protection effects
 - Future round modifiers
 
+How the effects work:
+
+| Effect | What it does | When it is used up |
+| --- | --- | --- |
+| Shield | Blocks every hit in the next round: wheel, SHOCK ALL, guaranteed picks, bodyguard redirects and event cards | After that round, even if nothing was blocked |
+| Immunity | Blocks the same hits, but waits until it is needed. A Shield goes first | When it blocks a hit |
+| Mercy | Limits your next hit to Medium. This is a hard limit, whatever else is active | When you are hit |
+| Blessing | Lowers the next hit of one player by 10, with the same Medium limit | When that player is hit |
+| Curse | Raises the next hit of one player by 10, but never above a Mercy, Blessing or event card limit | When that player is hit |
+
+Mercy, Blessing and Curse never change the value for other players in the same round. A round in which no device responded does not use up any token.
+
+The host's Pause blocks new rounds. A running round will finish; use STOP ALL to stop it.
+
 Because apparently getting shocked wasn't enough. We also needed an economy.
 Because every good party game eventually asks the question:
 "What if capitalism, but with electricity?"

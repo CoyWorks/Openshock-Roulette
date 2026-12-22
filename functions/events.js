@@ -175,6 +175,7 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
       body: JSON.stringify({
         effects,
         targetPlayerIds: (targets || []).map(player => player.id),
+        protectedPlayerIds: protectedPlayerIds(roundState),
         rolledValue: Number(rolledValue || 0),
         rolledValueByPlayerId: roundState.valueByPlayerId || {},
         mode: Number(rolledValue || 0) === 0 ? "vibe" : "normal",
@@ -184,6 +185,7 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Device-aware event effect failed");
+    for (const id of data.blockedPlayerIds || []) useProtection(roundState, id);
     for (const item of data.delivery?.failures || []) reportOutputFailure(item.playerName, item.failures);
     log(`Device-aware event effects started: ${effects.map(effect => effect.type).join(", ")}.`);
     return data;
@@ -304,6 +306,8 @@ async function runPreRoundEvent(pendingRoundModifiers = []) {
     deviceEffects: [],
     consumedModifierIds: new Set(),
     failedTargetIds: new Set(),
+    shieldedPlayerIds: new Set(),
+    immunePlayerIds: new Set(),
     outputFailed: false,
     guaranteedTargets: [],
     virtualTargets: []

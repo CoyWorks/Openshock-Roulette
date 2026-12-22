@@ -77,6 +77,17 @@ async function endRoundWithoutHit(roundState) {
   saveSessionState("round ended without a hit");
 }
 
+async function endProtectedRound(roundState, label) {
+  targetResult.textContent = label;
+  fateResult.textContent = "No output sent.";
+  setMainResult(`${label} - Hit ignored.`, "safe");
+  lastSelectedTargets = [];
+  lastTargetPicked = { type: "safe", label };
+  await consumeRoundModifiers(consumedRoundModifierIds(roundState));
+  await postRoundResult({ roundNumber, eventId: roundState.card?.id || null, eventTitle: roundState.card?.title || null, resultType: label.toLowerCase(), targets: [] });
+  saveSessionState("round blocked by protection");
+}
+
 async function spinRound() {
   // The button is only a hint. This flag is what prevents overlapping rounds.
   if (roundInProgress) {
@@ -116,6 +127,7 @@ async function spinRound() {
     roundState.pendingRoundModifiers = serverPendingRoundModifiers;
     applyPendingModifiersBeforeTarget(roundState);
     const targetSegments = buildTargetSegmentsForRound(roundState);
+    if (!targetSegments.length && !roundState.forcedTarget && roundState.shieldedPlayerIds.size) return await endProtectedRound(roundState, "SHIELD");
     if (!targetSegments.length && !roundState.forcedTarget) {
       roundNumber = Math.max(0, roundNumber - 1);
       targetResult.textContent = "No eligible targets";
@@ -211,25 +223,9 @@ async function spinRound() {
     ({ targetPicked, targets } = applyPendingModifiersAfterTarget(roundState, targetPicked, targets));
     ({ targetPicked, targets } = await resolvePostTargetEffects(roundState, targetPicked, targets));
 
-    const immuneIds = roundState.immuneTargetIds || new Set();
-    const beforeImmunity = targets.length;
-    targets = targets.filter(t => !immuneIds.has(String(t.id)));
-    if (beforeImmunity !== targets.length) {
-      for (const id of immuneIds) markRoundModifierConsumed(roundState, { id: (roundState.pendingRoundModifiers || []).find(m => m.type === "immunityNextRound" && String(m.targetPlayerId) === String(id))?.id }, "immunity applied");
-      log("Immunity token prevented one or more hits this round.");
-    }
-    if (!targets.length) {
-      targetResult.textContent = "IMMUNITY";
-      fateResult.textContent = "No fate spin.";
-      setMainResult("IMMUNITY - Hit ignored.", "safe");
-      lastSelectedTargets = [];
-      lastTargetPicked = { type: "safe", label: "IMMUNITY" };
-      await consumeRoundModifiers(consumedRoundModifierIds(roundState));
-      await postRoundResult({ roundNumber, eventId: roundState.card?.id || null, eventTitle: roundState.card?.title || null, resultType: "immunity", targets: [] });
-      saveSessionState("immunity round");
-      return;
-    }
-
+    const protection = removeProtectedTargets(roundState, targets);
+    targets = protection.targets;
+    if (!targets.length) return await endProtectedRound(roundState, protection.label);
     applyPlayerValueModifiers(roundState, targets);
 
     targetResult.textContent = formatTargetResultText(targetPicked, targets);
@@ -281,6 +277,7 @@ async function spinRound() {
       if (!eventOutput) throw new Error("The event output was cancelled or refused. The round does not count.");
       // The card decides who receives output. That can be other players than the selected targets.
       ({ appliedById, hitPlayers } = eventHits(roundState, eventOutput.delivery));
+      if (!hitPlayers.length && !eventOutput.delivery.failures.length && eventOutput.blockedPlayerIds?.length) return await endProtectedRound(roundState, "PROTECTED");
       if (!hitPlayers.length) {
         roundState.outputFailed = eventOutput.delivery.failures.length > 0 || !eventOutput.delivery.skipped;
         return await endRoundWithoutHit(roundState);
