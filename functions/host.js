@@ -207,7 +207,8 @@ async function pollHostSpinnerCommands() {
       if (cmd.command === "resume") { hostSpinPaused = false; setMainResult("Ready"); log("Host command: resume."); }
       if (cmd.command === "spin") {
         log("Host command: spin requested.");
-        if (!spinBtn.disabled && !hostSpinPaused) spinRound();
+        if (canStartRound() && !hostSpinPaused) spinRound();
+        else log("Host spin ignored: a round is running, the game is paused or there are no active players.");
       }
     }
     refreshMainGameStatePanel();

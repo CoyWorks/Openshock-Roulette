@@ -193,13 +193,21 @@ function pickFateForRound(roundState) {
   return pickFateFromConfigWithNoRepeat(cfg, roundState?.card ? `event ${roundState.card.id || roundState.card.title || "card"}` : "standard round");
 }
 
+function canStartRound() {
+  return !roundInProgress && activeShockers().length > 0;
+}
+
+function updateSpinButton() {
+  spinBtn.disabled = !canStartRound();
+}
+
 function redrawAllWheels() {
   if (!config) return;
   const targets = buildTargetSegments();
   const fate = getFateConfig(true).filter(f => f.weight > 0);
   drawCanvasWheel(targetWheel, targets, "target");
   drawCanvasWheel(fateWheel, fate, "fate");
-  spinBtn.disabled = activeShockers().length === 0;
+  updateSpinButton();
   renderFateOdds();
   updateStats();
 }

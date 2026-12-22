@@ -16,6 +16,7 @@ let playerStats = {};
 let playerMultipliers = {};
 let sessionSaveEnabled = false;
 let hostSpinPaused = false;
+let roundInProgress = false;
 let hostCommandPollTimer = null;
 let sessionSaveTimer = null;
 let outputCancellationVersion = 0;
@@ -53,6 +54,11 @@ async function endRoundWithoutTargets(roundState) {
 }
 
 async function spinRound() {
+  // The button is only a hint. This flag is what prevents overlapping rounds.
+  if (roundInProgress) {
+    log("Spin ignored: a round is already running.");
+    return;
+  }
   if (hostSpinPaused) {
     log("Spin blocked: host pause is active.");
     setMainResult("Paused by host");
@@ -60,7 +66,8 @@ async function spinRound() {
   }
   collectFormToConfig();
 
-  spinBtn.disabled = true;
+  roundInProgress = true;
+  updateSpinButton();
   fateDeck = document.getElementById("noRepeatMode").value === "on" ? fateDeck : [];
   setMainResult("Checking for event card...");
   fateResult.textContent = "Waiting...";
@@ -78,6 +85,7 @@ async function spinRound() {
       log(`Pending modifier load skipped: ${err.message}`);
     }
     let roundState = await runPreRoundEvent(serverPendingRoundModifiers);
+    assertRoundOutputActive(cancellationVersion);
     roundState.pendingRoundModifiers = serverPendingRoundModifiers;
     applyPendingModifiersBeforeTarget(roundState);
     const targetSegments = buildTargetSegmentsForRound(roundState);
@@ -108,6 +116,7 @@ async function spinRound() {
       targetResult.textContent = "Spinning target...";
       setMainResult("Target spinning...");
       await sleep(config?.ui?.wheelSpinMs ?? 4200);
+      assertRoundOutputActive(cancellationVersion);
     }
 
     if (targetPicked.type === "virtual") {
@@ -201,6 +210,7 @@ async function spinRound() {
     fateResult.textContent = "Preparing fate...";
     log(`Round ${roundNumber}: ${targetResult.textContent}. Fate starts in ${pause} ms.`);
     await sleep(pause);
+    assertRoundOutputActive(cancellationVersion);
 
     const fateSegments = getFateConfigForRound(roundState).filter(f => f.weight > 0);
     drawCanvasWheel(fateWheel, fateSegments, "fate");
@@ -210,6 +220,7 @@ async function spinRound() {
     fateResult.textContent = "Spinning fate...";
     setMainResult("Calculating fate...");
     await sleep(config?.ui?.wheelSpinMs ?? 4200);
+    assertRoundOutputActive(cancellationVersion);
 
     let value = roundState.forceValue !== null && roundState.forceValue !== undefined
       ? roundState.forceValue
@@ -228,6 +239,7 @@ async function spinRound() {
     const hitDelay = randInt(document.getElementById("hitDelayMinMs").value, document.getElementById("hitDelayMaxMs").value);
     log(`Round ${roundNumber}: ${mainText}. Activation in ${hitDelay} ms.`);
     await sleep(hitDelay);
+    assertRoundOutputActive(cancellationVersion);
 
     // Someone may have been eliminated while the wheels were spinning.
     targets = withoutEliminatedTargets(targets);
@@ -264,7 +276,8 @@ async function spinRound() {
     log(err.message);
     hideEventOverlay();
   } finally {
-    spinBtn.disabled = false;
+    roundInProgress = false;
+    updateSpinButton();
   }
 }
 
@@ -370,9 +383,7 @@ document.addEventListener("keydown", (event) => {
   if (event.code === spinKey) {
     event.preventDefault();
 
-    if (!spinBtn.disabled) {
-      spinRound();
-    }
+    if (canStartRound()) spinRound();
   }
 });
 
