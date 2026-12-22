@@ -25,7 +25,8 @@ function getFateConfig(escalated=true) {
   cfg = cfg.map(f => {
     let weight = f.weight;
     if (f.escalates === "down") weight = Math.max(0, weight - shift);
-    if (f.escalates === "up") weight = weight + shift;
+    // Weight 0 means that the host switched this fate off. Escalation must never bring it back.
+    if (f.escalates === "up" && weight > 0) weight = weight + shift;
     return { ...f, weight };
   });
 
