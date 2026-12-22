@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createBrowserGame } = require('./helpers/browser-game');
+const { startTestServer } = require('./helpers/test-server');
 
 const players = ['a', 'b'].map(id => ({ id, name: id.toUpperCase(), enabled: true, devices: [{ provider: 'openshock', id: `shock-${id}`, name: id, enabled: true, online: true }] }));
 
@@ -53,4 +54,48 @@ test('the button stays disabled when nobody can play', async () => {
   const game = await createBrowserGame({ players: [players[0]] });
   await game.eliminate('a');
   assert.equal(game.element('spinBtn').disabled, true);
+});
+
+test('two tabs cannot both send output: the newest round wins', async t => {
+  const server = await startTestServer();
+  t.after(() => server.stop());
+  const id = await server.addPlayer('Alice');
+  const start = async () => (await server.request('/api/output-run', {})).data;
+  const hit = outputRunToken => server.request('/api/control', { id, selectedValue: 5, outputRunToken });
+
+  const first = await start();
+  assert.equal(first.replacedRound, false);
+  assert.equal((await hit(first.outputRunToken)).status, 200);
+
+  const second = await start();
+  assert.equal(second.replacedRound, true);
+  const refused = await hit(first.outputRunToken);
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /newer round/);
+  const sequence = await server.request('/api/event-effects/run', { effects: [], outputRunToken: first.outputRunToken });
+  assert.equal(sequence.status, 400, 'event effects of the old round are refused as well');
+  assert.equal((await hit(second.outputRunToken)).status, 200);
+
+  await server.request('/api/output-run/end', { outputRunToken: first.outputRunToken });
+  assert.equal((await start()).replacedRound, true, 'an old tab cannot end the round of a newer tab');
+});
+
+test('a finished round is not cancelled by the next one, so its event effects can finish', async t => {
+  const server = await startTestServer();
+  t.after(() => server.stop());
+  const { outputRunToken } = (await server.request('/api/output-run', {})).data;
+  await server.request('/api/output-run/end', { outputRunToken });
+  assert.equal((await server.request('/api/output-run', {})).data.replacedRound, false);
+  assert.equal((await server.request('/api/event-effects/run', { effects: [], outputRunToken })).status, 200);
+});
+
+test('every round is closed on the server, also after an error', async () => {
+  const game = await createBrowserGame({ players });
+  const ended = () => game.requests.filter(item => item.route === '/api/output-run/end').length;
+  await game.run('spinRound()');
+  assert.equal(ended(), 1);
+  game.hooks.control = () => { throw new Error('connection lost'); };
+  await game.run('spinRound()');
+  assert.equal(ended(), 2);
+  assert.equal(game.run('roundInProgress'), false);
 });

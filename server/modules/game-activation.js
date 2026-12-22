@@ -41,15 +41,31 @@ function beginOutputRun() {
   return outputRunGeneration;
 }
 
+var activeGameRoundToken = null;
+
+// One round at a time across all tabs. The newest round wins, so a closed or reloaded tab never
+// blocks the game: its unfinished round loses its token and cannot send output anymore.
+function beginGameRound() {
+  const replacedRound = activeGameRoundToken !== null;
+  if (replacedRound) presenceRunTokens.delete(activeGameRoundToken);
+  activeGameRoundToken = beginOutputRun();
+  return { outputRunToken: activeGameRoundToken, replacedRound };
+}
+
+function endGameRound(token) {
+  if (token && token === activeGameRoundToken) activeGameRoundToken = null;
+}
+
 function assertOutputRunActive(token) {
   const generation = typeof presenceRunTokens !== 'undefined' ? presenceRunTokens.get(token)?.generation : Number(token);
   if (token !== null && token !== undefined && generation !== outputRunGeneration) {
-    throw new Error("Output run cancelled by Stop All");
+    throw new Error("Output run cancelled by Stop All or a newer round");
   }
 }
 
 function cancelPendingOutputRuns() {
   outputRunGeneration += 1;
+  activeGameRoundToken = null;
   if (typeof presenceRunTokens !== 'undefined') presenceRunTokens.clear();
   if (typeof intifaceService !== 'undefined' && intifaceService.devices) {
     for (const device of intifaceService.devices.values()) device.OSRGeneration = intifaceService.nextDeviceGeneration++;

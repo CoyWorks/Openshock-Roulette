@@ -73,9 +73,10 @@ async function spinRound() {
   fateResult.textContent = "Waiting...";
   roundNumber++;
   const cancellationVersion = outputCancellationVersion;
+  let outputRunToken = null;
 
   try {
-    const outputRunToken = await beginOutputRun();
+    outputRunToken = await beginOutputRun();
     assertRoundOutputActive(cancellationVersion);
     let serverPendingRoundModifiers = [];
     try {
@@ -277,6 +278,7 @@ async function spinRound() {
     log(err.message);
     hideEventOverlay();
   } finally {
+    await endOutputRun(outputRunToken);
     roundInProgress = false;
     updateSpinButton();
   }

@@ -181,7 +181,17 @@ async function beginOutputRun() {
   const res = await fetch("/api/output-run", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Could not start output run");
+  if (data.replacedRound) log("An unfinished round in another tab was cancelled.");
   return data.outputRunToken;
+}
+
+async function endOutputRun(outputRunToken) {
+  if (!outputRunToken) return;
+  try {
+    await fetch("/api/output-run/end", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outputRunToken }) });
+  } catch (err) {
+    log(`Could not close the round on the server: ${err.message}`);
+  }
 }
 
 async function sendControl(shocker, selectedValue, outputRunToken = null) {

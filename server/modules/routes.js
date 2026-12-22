@@ -655,7 +655,13 @@ var server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/output-run" && req.method === "POST") {
       if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Output runs can only be started on the game computer" });
       await getConfiguredPlayers(null, { includeDisabled: true });
-      return sendJson(res, 200, { outputRunToken: beginOutputRun() });
+      return sendJson(res, 200, beginGameRound());
+    }
+
+    if (url.pathname === "/api/output-run/end" && req.method === "POST") {
+      if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Output runs can only be ended on the game computer" });
+      endGameRound((await readBody(req)).outputRunToken);
+      return sendJson(res, 200, { ended: true });
     }
 
     if (url.pathname === "/api/event-effects/cancel" && req.method === "POST") {
