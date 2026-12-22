@@ -590,11 +590,12 @@ function buildTargetProbability(players) {
   return { totalWeight: total, segments: segments.map(s => ({ ...s, probabilityPercent: total ? Math.round((s.weight / total) * 10000) / 100 : 0 })) };
 }
 
-function buildFateProbability() {
-  const fate = Array.isArray(CONFIG?.spinners?.fate) ? CONFIG.spinners.fate : [];
-  const segments = fate.filter(f => f && f.enabled !== false && clampInt(f.weight ?? 0, 0, 1000000) > 0).map(f => ({ key: f.key, name: f.name || f.key, min: f.min, max: f.max, weight: clampInt(f.weight ?? 0, 0, 1000000) }));
+// Includes escalation, so these are the odds of the round that is shown on the main screen.
+function buildFateProbability(round = readSessionState().roundNumber) {
+  const fate = Array.isArray(CONFIG?.fateWheel) ? CONFIG.fateWheel : [];
+  const segments = fate.map(f => ({ key: f.key, name: f.name || f.key, min: f.min, max: f.max, weight: escalatedFateWeight(f, CONFIG.game, round) })).filter(f => f.weight > 0);
   const total = segments.reduce((sum, s) => sum + s.weight, 0);
-  return { totalWeight: total, segments: segments.map(s => ({ ...s, probabilityPercent: total ? Math.round((s.weight / total) * 10000) / 100 : 0 })) };
+  return { round, totalWeight: total, segments: segments.map(s => ({ ...s, probabilityPercent: total ? Math.round((s.weight / total) * 10000) / 100 : 0 })) };
 }
 
 function weightedPick(items) {

@@ -104,7 +104,10 @@
     "doubleHitDelayMaxMs": 2500,
     "noRepeatFate": false,
     "escalationEnabled": true,
-    "escalationPerRound": 2,
+    "escalationPerRound": 1,
+    "escalationMax": 10,
+    "escalationDownPerRound": 3,
+    "escalationMinWeight": 4,
     "autoResetEscalationOnReload": true
   },
   "events": {

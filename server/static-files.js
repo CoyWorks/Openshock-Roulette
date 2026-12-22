@@ -83,7 +83,7 @@ function serveStaticFile(req, res, url, { appRoot, sendJson }) {
     'host/index.html', 'host/host.js', 'host/host.css',
     'player/index.html', 'player/player.js', 'player/player.css',
     'audience/index.html', 'audience/audience.js', 'audience/audience.css',
-    'functions/api.js', 'functions/core.js', 'functions/events.js', 'functions/grouping.js',
+    'functions/api.js', 'functions/core.js', 'functions/escalation.js', 'functions/events.js', 'functions/grouping.js',
     'functions/host.js', 'functions/players.js', 'functions/private-player-info.js', 'functions/ui.js', 'functions/wheels.js'
   ]);
   if (!allowed.has(requestedPath)) return sendJson(res, 403, { error: 'File is not a public web asset' });

@@ -134,6 +134,11 @@ function validateConfig(config) {
   config.economy.tokenCosts.immunity = clampInt(config.economy.tokenCosts.immunity ?? config.economy.immunityTokenCost ?? 10, 0, 999);
   config.economy.tokenCosts.doubleShock = clampInt(config.economy.tokenCosts.doubleShock ?? config.economy.doubleShockTokenCost ?? 10, 0, 999);
 
+  config.game = config.game || {};
+  for (const [name, max] of [["escalationPerRound", 20], ["escalationMax", 200], ["escalationDownPerRound", 50], ["escalationMinWeight", 100]]) {
+    config.game[name] = clampInt(config.game[name] ?? ESCALATION_DEFAULTS[name], 0, max);
+  }
+
   const maxShock = config.safety.serverMaxShockIntensity;
 
   config.fateWheel.forEach((f, i) => {

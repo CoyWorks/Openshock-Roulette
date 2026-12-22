@@ -18,6 +18,8 @@ function freePort() {
 async function startTestServer() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'osr-test-'));
   fs.cpSync(path.join(root, 'server'), path.join(directory, 'server'), { recursive: true });
+  fs.mkdirSync(path.join(directory, 'functions'));
+  fs.copyFileSync(path.join(root, 'functions', 'escalation.js'), path.join(directory, 'functions', 'escalation.js'));
   fs.mkdirSync(path.join(directory, 'config'));
   for (const name of fs.readdirSync(path.join(root, 'config'))) {
     if (name.endsWith('.example.json') || name === 'intiface-templates.json') fs.copyFileSync(path.join(root, 'config', name), path.join(directory, 'config', name));

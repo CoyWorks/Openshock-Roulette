@@ -10,6 +10,7 @@ var { createServerPaths } = require("./paths");
 var { sendDiagnosticsHtml, serveHtmlFile, serveRoleStaticFile, serveStaticFile } = require("./static-files");
 var { requestAccessError } = require("./request-access");
 var { normalizeSafety } = require("./output-safety");
+var { ESCALATION_DEFAULTS, escalatedFateWeight } = require("../functions/escalation");
 var { createLogWriter, isRoutineRequest } = require("./log-files");
 
 var APP_VERSION = String(PACKAGE_JSON.version || "0.0.0");

@@ -207,8 +207,23 @@
         </div>
 
         <div class="row">
-          <label>Escalation / round</label>
+          <label title="Points added each round to fates that escalate Up">Up fates: + points / round</label>
           <input id="escalationPerRound" type="number" min="0" max="20">
+        </div>
+
+        <div class="row">
+          <label title="An Up fate never gains more points than this">Up fates: max extra points</label>
+          <input id="escalationMax" type="number" min="0" max="200">
+        </div>
+
+        <div class="row">
+          <label title="Points removed each round from fates that escalate Down">Down fates: - points / round</label>
+          <input id="escalationDownPerRound" type="number" min="0" max="50">
+        </div>
+
+        <div class="row">
+          <label title="A Down fate never drops below this weight, so it stays possible">Down fates: minimum weight</label>
+          <input id="escalationMinWeight" type="number" min="0" max="100">
         </div>
 
         <div class="row">
@@ -391,6 +406,7 @@
   <script src="functions/core.js"></script>
   <script src="functions/api.js"></script>
   <script src="functions/players.js"></script>
+  <script src="functions/escalation.js"></script>
   <script src="functions/wheels.js"></script>
   <script src="functions/ui.js"></script>
   <script src="functions/private-player-info.js"></script>
