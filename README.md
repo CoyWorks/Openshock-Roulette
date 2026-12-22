@@ -519,7 +519,7 @@ Same chaos. Less spaghetti.
 ```powershell
 git clone https://github.com/Coyseinri/Openshock-Roulette.git
 cd Openshock-Roulette
-npm install
+npm ci
 npm test
 npm start
 ```
@@ -739,7 +739,7 @@ The application intentionally stays boring where boring is useful:
 - Static frontend files
 - SQLite through Node's built-in `node:sqlite`
 - Config and runtime state kept local
-- Regression tests through `npm test`
+- Regression tests through `npm test`, run on Linux and Windows for every pull request. They never need a token, hardware or a connection to OpenShock
 
 Most v1.4 work lives in focused modules instead of giant entry files: Setup owns player/device assignment, Intiface mapping owns Toy profiles and feature roles, game activation owns final output decisions, and Diagnostics owns the uncomfortable truth.
 

@@ -1,24 +1,30 @@
-"use strict";
-const assert=require("node:assert/strict");
-const fs=require("node:fs");
-const path=require("node:path");
-const root=path.join(__dirname,"..");
-const activation=fs.readFileSync(path.join(root,"server","modules","game-activation.js"),"utf8");
-const routes=fs.readFileSync(path.join(root,"server","modules","routes.js"),"utf8");
-const host=fs.readFileSync(path.join(root,"host","host.js"),"utf8");
-const player=fs.readFileSync(path.join(root,"player","player.js"),"utf8");
-const api=fs.readFileSync(path.join(root,"functions","api.js"),"utf8");
-assert.ok(activation.includes("getOutputStatusSnapshot"));
-assert.ok(activation.includes('cancelAllEventEffectRuns'),"Global Stop All must be able to cancel long-running event effects");
-assert.ok(routes.includes('/api/output-status'));
-assert.ok(routes.includes('/api/host/stop-all'));
-assert.ok(routes.includes('const safePlayers = players.map(item => ({ id: item.id, name: item.name }))'),"Player page peer list must not expose device assignments");
-assert.ok(host.includes("renderOutputStatus(data.outputStatus)"));
-assert.ok(host.includes("/api/host/stop-all"));
-assert.ok(player.includes("renderOutputStatus(data.outputStatus)"));
-assert.ok(api.includes("setInterval(loadOutputStatus, 2500)"),"Main page status should update without a full page rerender");
-console.log("Output status and Stop All regression test passed.");
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { startTestServer } = require('./helpers/test-server');
 
-const mainHtml=fs.readFileSync(path.join(root,"index.html"),"utf8");
-assert.ok(mainHtml.includes('class="titleStatusLine"'),"Main output status should share the title row");
-assert.equal((mainHtml.match(/id="outputStatusBar"/g)||[]).length,1,"Main output status must not keep a separate duplicate row");
+test('output status, player privacy and Stop All work on a running server', async t => {
+  const server = await startTestServer();
+  t.after(() => server.stop());
+  const alice = await server.addPlayer('Alice');
+  const bob = await server.addPlayer('Bob');
+
+  const status = (await server.request('/api/output-status')).data;
+  assert.deepEqual(status.players.map(player => player.name), ['Alice', 'Bob']);
+  assert.equal(status.providers.shock.configured, true);
+  assert.equal(status.providers.shock.reachable, false, 'without a token, Shock is not reachable');
+
+  const link = (await server.request('/api/player-links')).data.links.find(item => item.playerId === alice);
+  const key = new URL(link.url).searchParams.get('key');
+  const page = (await server.request(`/api/player/${encodeURIComponent(alice)}/state?key=${key}`)).data;
+  assert.equal(page.outputStatus.playerId, alice);
+  assert.deepEqual(page.players, [{ id: alice, name: 'Alice' }, { id: bob, name: 'Bob' }], 'other players are listed without their devices');
+  assert.equal(JSON.stringify(page).includes('fake-Bob'), false);
+  assert.equal((await server.request(`/api/player/${encodeURIComponent(bob)}/state?key=${key}`)).status, 403);
+
+  const { outputRunToken } = (await server.request('/api/output-run', {})).data;
+  const stopped = await server.request('/api/host/stop-all', {});
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.data.ok, false, 'a stop that was not confirmed is not reported as success');
+  assert.equal((await server.request('/api/control', { id: alice, selectedValue: 5, outputRunToken })).status, 400, 'Stop All cancels the round');
+});
