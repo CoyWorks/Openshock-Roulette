@@ -43,10 +43,11 @@ function beginOutputRun() {
 
 var activeGameRoundToken = null;
 
-// One round at a time. An unfinished round is usually left behind by a reloaded or closed page, so
-// stop everything it started before the new round may begin, instead of blocking the game.
+// One round at a time. A reloaded page can leave a round unfinished, and an event sequence can still
+// be running after its round ended. Cancel both and stop their output before a new round may begin.
 async function beginGameRound() {
-  const replacedRound = activeGameRoundToken !== null;
+  const sequenceRunning = typeof activeEventEffectRuns !== "undefined" && activeEventEffectRuns.size > 0;
+  const replacedRound = activeGameRoundToken !== null || sequenceRunning;
   if (replacedRound) {
     const stopped = await stopAllGameOutputs([]);
     if (!stopped.ok) throw new Error("The previous round was cancelled, but not every device confirmed the stop. Check the devices before starting a new round");
@@ -59,8 +60,8 @@ function endGameRound(token) {
   if (token && token === activeGameRoundToken) activeGameRoundToken = null;
 }
 
-// For new requests from the game page. A sequence that already started may finish after its round,
-// so its later steps only use assertOutputRunActive().
+// For new requests from the game page. A sequence that already started may continue after its round
+// until the next round begins, so its later steps only use assertOutputRunActive().
 function assertGameRoundOpen(token) {
   if (token !== null && token !== undefined && token !== activeGameRoundToken) {
     throw new Error("Output refused: this round has ended or was cancelled");

@@ -235,3 +235,39 @@ test('a sequence that already started finishes after its round, but not after St
     assert.equal(activated.length, expected);
   }
 });
+
+test('a new round cancels and stops a sequence that is still running from the previous round', async () => {
+  const r = runtime();
+  const activated = [];
+  r.ctx.activateEventPlayer = async (player, options) => { r.ctx.assertOutputRunActive(options.outputRunToken); activated.push(player.id); };
+  const effects = [{ type: 'sequencePlayers', provider: 'toy', count: 3, delayMs: 250, allowRepeat: true }];
+  const startSequence = async () => {
+    const { outputRunToken } = await r.ctx.beginGameRound();
+    await r.ctx.runEventDeviceEffects({ effects, rolledValue: 30, outputRunToken });
+    r.ctx.endGameRound(outputRunToken);
+  };
+
+  await startSequence();
+  assert.equal(activated.length, 1);
+  assert.equal((await r.ctx.beginGameRound()).replacedRound, true);
+  assert.ok(r.sent.some(message => message.StopAllDevices), 'Toys were stopped before the new round began');
+  assert.ok(r.sent.some(message => message.shocks?.[0].type === 'Stop'), 'Shock devices were stopped as well');
+  await wait(700);
+  assert.equal(activated.length, 1, 'the old sequence sends nothing during the new round');
+  r.ctx.cancelPendingOutputRuns();
+
+  await startSequence();
+  r.ctx.requestOpenShock = async () => { throw new Error('offline'); };
+  await assert.rejects(r.ctx.beginGameRound(), /not every device confirmed the stop/);
+});
+
+test('a new round does not send a stop when the previous sequence has finished', async () => {
+  const r = runtime();
+  r.ctx.activateEventPlayer = async () => ({});
+  const { outputRunToken } = await r.ctx.beginGameRound();
+  await r.ctx.runEventDeviceEffects({ effects: [{ type: 'sequencePlayers', provider: 'toy', count: 2, delayMs: 250, allowRepeat: true }], rolledValue: 30, outputRunToken });
+  r.ctx.endGameRound(outputRunToken);
+  await wait(400);
+  assert.equal((await r.ctx.beginGameRound()).replacedRound, false);
+  assert.equal(r.sent.length, 0);
+});
