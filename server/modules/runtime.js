@@ -101,8 +101,8 @@ function logLimits(debug = readConfig().debug || {}) {
 
 var logWriter = createLogWriter({ directory: LOG_DIR, limits: logLimits });
 process.on("exit", () => logWriter.flushSync());
-// Ctrl+C ends the process without an exit event, which would lose the last log lines.
-for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.once(signal, () => process.exit(code));
+// Ctrl+C ends the process immediately, which would lose the last log lines. A second Ctrl+C still does.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.once(signal, () => logWriter.close().finally(() => process.exit(code)));
 
 function appendJsonLine(fileName, entry) {
   logWriter.append(fileName, entry);

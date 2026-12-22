@@ -38,10 +38,21 @@ function createLogWriter({ directory, limits, delayMs = 250, warn = console.warn
   async function writeBatch(fileName, lines) {
     const { maxBytes, keep } = limits();
     const filePath = path.join(directory, fileName);
-    const text = lines.join("");
     await fs.promises.mkdir(directory, { recursive: true });
-    const size = await fs.promises.stat(filePath).then(stat => stat.size, () => 0);
-    if (size && size + Buffer.byteLength(text) > maxBytes) await rotate(filePath, keep);
+    let size = await fs.promises.stat(filePath).then(stat => stat.size, () => 0);
+    let text = "";
+    // One batch can be larger than a whole file, so check the limit for every line.
+    for (const line of lines) {
+      const lineSize = Buffer.byteLength(line);
+      if (size && size + lineSize > maxBytes) {
+        if (text) await fs.promises.appendFile(filePath, text, "utf8");
+        await rotate(filePath, keep);
+        text = "";
+        size = 0;
+      }
+      text += line;
+      size += lineSize;
+    }
     await fs.promises.appendFile(filePath, text, "utf8");
   }
 
@@ -77,7 +88,13 @@ function createLogWriter({ directory, limits, delayMs = 250, warn = console.warn
       }
     },
     flush,
-    // Only for a normal exit, when background writes no longer run.
+    // Finishes the running write and the queue, but never keeps a hanging disk from closing the server.
+    async close(timeoutMs = 1000) {
+      let limit;
+      await Promise.race([flush().catch(report), new Promise(resolve => { limit = setTimeout(resolve, timeoutMs); })]);
+      clearTimeout(limit);
+    },
+    // Last resort for lines that are still queued when the process exits.
     flushSync() {
       try {
         if (queue.size) fs.mkdirSync(directory, { recursive: true });

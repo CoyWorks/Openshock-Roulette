@@ -35,6 +35,36 @@ test('files are rotated and old ones are removed', async t => {
   for (const name of fs.readdirSync(directory)) assert.ok(fs.statSync(path.join(directory, name)).size <= 200);
 });
 
+test('one batch that is larger than a file is split over several files', async t => {
+  const { log, directory, read } = writer(t, { limits: () => ({ maxBytes: 200, keep: 10 }) });
+  log.append('a.log', { n: 0, text: 'x'.repeat(80) });
+  await log.flush();
+  for (let n = 1; n < 12; n += 1) log.append('a.log', { n, text: 'x'.repeat(80) });
+  await log.flush();
+  const names = fs.readdirSync(directory);
+  for (const name of names) assert.ok(fs.statSync(path.join(directory, name)).size <= 200, name);
+  const oldestFirst = names.sort((a, b) => (Number(b.split('.')[2]) || 0) - (Number(a.split('.')[2]) || 0));
+  assert.deepEqual(oldestFirst.flatMap(read), Array.from({ length: 12 }, (_, n) => n), 'no line is lost or out of order');
+});
+
+test('closing finishes a running write and the lines that were added meanwhile', async t => {
+  const { log, read } = writer(t, { limits: () => ({ maxBytes: 100000, keep: 2 }) });
+  log.append('a.log', { n: 0 });
+  log.flush();
+  log.append('a.log', { n: 1 });
+  await log.close();
+  assert.deepEqual(read('a.log'), [0, 1]);
+});
+
+test('closing does not wait forever for a hanging disk', async t => {
+  const { log } = writer(t);
+  t.mock.method(fs.promises, 'mkdir', () => new Promise(() => {}));
+  log.append('a.log', { n: 0 });
+  const started = Date.now();
+  await log.close(50);
+  assert.ok(Date.now() - started < 2000);
+});
+
 test('without old files, only the current file remains', async t => {
   const { log, directory } = writer(t, { limits: () => ({ maxBytes: 200, keep: 0 }) });
   for (let n = 0; n < 6; n += 1) { log.append('a.log', { n, text: 'x'.repeat(80) }); await log.flush(); }
@@ -67,6 +97,14 @@ test('the database keeps only the newest events', t => {
   pruneAppLog(db, 10);
   const titles = db.prepare('SELECT title FROM app_log ORDER BY id').all().map(row => row.title);
   assert.deepEqual(titles, Array.from({ length: 10 }, (_, n) => String(n + 20)));
+});
+
+test('stopping the server keeps its last log lines', { skip: process.platform === 'win32' && 'Windows has no catchable kill signal for child processes' }, async t => {
+  const server = await startTestServer();
+  t.after(() => server.stop());
+  await server.request('/api/output-run', {});
+  assert.equal(await server.signal('SIGINT'), 130);
+  assert.match(fs.readFileSync(path.join(server.directory, 'logs', 'incoming-api.log'), 'utf8'), /output-run/);
 });
 
 test('the server skips polling, logs other requests and keeps the log settings when saving', async t => {

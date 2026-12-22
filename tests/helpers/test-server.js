@@ -55,6 +55,10 @@ async function startTestServer() {
       if (withDevice) await request('/api/setup/action', { action: 'assignDevice', playerId: player.id, provider: 'openshock', deviceId: `fake-${name}` });
       return player.id;
     },
+    signal(name) {
+      child.kill(name);
+      return exited;
+    },
     async stop() {
       child.kill();
       await exited;
