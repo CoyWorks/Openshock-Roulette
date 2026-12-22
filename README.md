@@ -447,6 +447,10 @@ Useful for checking:
 - Safe test controls
 - Pre-flight readiness checks
 
+Logs have a limited size. Each of the three files in `logs/` is renamed at 5 MB, and three older files are kept, so together they use about 60 MB at most. The database keeps the last 10,000 events. Successful requests that pages repeat every few seconds are not logged. Change this under `debug` in `config/config.json` with `maxLogFileMb`, `oldLogFiles`, `appLogMaxRows` and `logRoutineRequests`.
+
+Logs can contain IP addresses, device IDs and activation details. Stop the server and delete the `logs/` folder to remove them.
+
 Diagnostics exports are redacted by default so obvious secrets are not dumped into bug reports. Still review exports before sharing them, because computers are clever and humans are tired.
 
 Useful when investigating reports such as:

@@ -48,6 +48,7 @@ async function startTestServer() {
   };
   return {
     request,
+    directory,
     async addPlayer(name, { withDevice = true } = {}) {
       const { data } = await request('/api/setup/action', { action: 'createPlayer', name });
       const player = data.players.find(item => item.name === name);

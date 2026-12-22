@@ -1,6 +1,6 @@
 var DB = null;
 
-var { initializeDatabase, readObjectivesFileNormalized, appendLog } = require("./database-init");
+var { initializeDatabase, readObjectivesFileNormalized, appendLog, pruneAppLog } = require("./database-init");
 
 function getDatabase() {
   if (DB) return DB;
@@ -84,16 +84,25 @@ function dbJson(value) {
 }
 
 
+var appLogWrites = 0;
+
+function writeAppLog(type, title, description, data) {
+  const db = getDatabase();
+  appendLog(db, type, title, description, data);
+  // Checking once per 200 rows is enough. The first write also cleans up a database from an older version.
+  if (appLogWrites++ % 200 === 0) pruneAppLog(db, logLimits().appLogRows);
+}
+
 function writeRoundResult(result = {}) {
-  appendLog(getDatabase(), "roundResult", "Round result", result?.notes || null, result || {});
+  writeAppLog("roundResult", "Round result", result?.notes || null, result || {});
 }
 
 function writeDatabaseEvent(event = {}) {
-  appendLog(getDatabase(), event.type || event.event_type || "event", event.title || null, event.description || null, event || {});
+  writeAppLog(event.type || event.event_type || "event", event.title || null, event.description || null, event || {});
 }
 
 function writeObjectiveEventDatabase(event = {}) {
-  appendLog(getDatabase(), "objectiveEvent", event.title || event.objectiveId || null, event.rewardDescription || null, event || {});
+  writeAppLog("objectiveEvent", event.title || event.objectiveId || null, event.rewardDescription || null, event || {});
 }
 
 function syncKnownDevicesToDatabase(_shockers = [], _state = null) {
@@ -103,15 +112,15 @@ function updatePlayerMultiplierInDatabase(_playerId, _multiplierPercent, _displa
 }
 
 function writePointLedger(state, playerId, delta, reason, metadata = {}) {
-  appendLog(getDatabase(), "pointLedger", reason || "points", null, { playerId, delta, balance: state?.playerPoints?.[playerId] ?? 0, metadata });
+  writeAppLog("pointLedger", reason || "points", null, { playerId, delta, balance: state?.playerPoints?.[playerId] ?? 0, metadata });
 }
 
 function writeTokenLedger(state, playerId, tokenType, delta, reason, metadata = {}) {
-  appendLog(getDatabase(), "tokenLedger", reason || "tokens", null, { playerId, tokenType, delta, balance: state?.playerTokens?.[playerId]?.[tokenType] ?? 0, metadata });
+  writeAppLog("tokenLedger", reason || "tokens", null, { playerId, tokenType, delta, balance: state?.playerTokens?.[playerId]?.[tokenType] ?? 0, metadata });
 }
 
 function writePurchaseLog(state, playerId, itemType, itemKey, costPoints, metadata = {}) {
-  appendLog(getDatabase(), "purchase", `${itemType || "item"}:${itemKey || "unknown"}`, null, { playerId, itemType, itemKey, costPoints, metadata });
+  writeAppLog("purchase", `${itemType || "item"}:${itemKey || "unknown"}`, null, { playerId, itemType, itemKey, costPoints, metadata });
 }
 
 function upsertPointBalanceDatabase() {

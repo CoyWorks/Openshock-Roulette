@@ -110,7 +110,8 @@ function configForDisk(config) {
     economy: runtime.economy || {},
     ui: runtime.ui || {},
     devices: { shockers: runtime.shockers || {} },
-    intiface: runtime.intiface || {}
+    intiface: runtime.intiface || {},
+    debug: runtime.debug || {}
   };
 }
 
