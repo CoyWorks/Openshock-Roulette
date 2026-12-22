@@ -42,15 +42,23 @@ const eventResult = document.getElementById("eventResult");
 const eventContinueBtn = document.getElementById("eventContinueBtn");
 
 
-async function endRoundWithoutTargets(roundState) {
-  targetResult.textContent = "No active target";
-  fateResult.textContent = "No output sent.";
-  setMainResult("Target eliminated - round ended without output.", "safe");
-  log(`Round ${roundNumber}: ended without output because no active target remained.`);
-  lastSelectedTargets = [];
-  lastTargetPicked = null;
+async function endRoundWithoutHit(roundState) {
+  if (roundState.outputFailed) {
+    fateResult.textContent = "Output failed.";
+    setMainResult("No device responded - round does not count.");
+    log(`Round ${roundNumber}: does not count because no device responded. Tokens and effects are kept.`);
+    roundNumber = Math.max(0, roundNumber - 1);
+  } else {
+    targetResult.textContent = "No active target";
+    fateResult.textContent = "No output sent.";
+    setMainResult("No active target - round ended without output.", "safe");
+    log(`Round ${roundNumber}: ended without output because no active target remained.`);
+    lastSelectedTargets = [];
+    lastTargetPicked = null;
+  }
+  updateStats();
   await consumeRoundModifiers(consumedRoundModifierIds(roundState));
-  saveSessionState("round ended - targets eliminated");
+  saveSessionState("round ended without a hit");
 }
 
 async function spinRound() {
@@ -68,6 +76,7 @@ async function spinRound() {
 
   roundInProgress = true;
   updateSpinButton();
+  clearOutputFailures();
   fateDeck = document.getElementById("noRepeatMode").value === "on" ? fateDeck : [];
   setMainResult("Checking for event card...");
   fateResult.textContent = "Waiting...";
@@ -245,7 +254,7 @@ async function spinRound() {
 
     // Someone may have been eliminated while the wheels were spinning.
     targets = withoutEliminatedTargets(targets);
-    if (!targets.length) return await endRoundWithoutTargets(roundState);
+    if (!targets.length) return await endRoundWithoutHit(roundState);
 
     const appliedById = roundState.suppressNormalActivation
       ? Object.fromEntries((targets || []).filter(Boolean).map(target => [target.id, value]))
@@ -253,8 +262,17 @@ async function spinRound() {
     if (roundState.suppressNormalActivation) log(`Round ${roundNumber}: Normal physical output suppressed by event ${roundState.card?.title || roundState.card?.id || "card"}.`);
     assertRoundOutputActive(cancellationVersion);
     targets = targets.filter(target => Object.hasOwn(appliedById, target.id));
-    if (!targets.length) return await endRoundWithoutTargets(roundState);
-    await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
+    if (!targets.length) {
+      roundState.outputFailed = roundState.failedTargetIds.size > 0;
+      return await endRoundWithoutHit(roundState);
+    }
+    const eventOutput = await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
+    assertRoundOutputActive(cancellationVersion);
+    // These cards replace the normal output, so their device effects decide whether the round counts.
+    if (roundState.suppressNormalActivation && !eventOutput?.delivery?.delivered && !eventOutput?.delivery?.skipped) {
+      roundState.outputFailed = true;
+      return await endRoundWithoutHit(roundState);
+    }
     recordRoundTargets(targets, { value, valueByTargetId: appliedById, wasAll: targetPicked.type === "all" });
     if (value > 0) {
       lastShockedTargets = [...targets];

@@ -57,7 +57,8 @@ async function activateEventPlayer(player, { provider = "any", rolledValue = 0, 
   assertOutputRunActive(outputRunToken);
   const cfg = gameIntifaceConfig();
   const toysAllowed = typeof isPlayerEliminated !== 'function' || !isPlayerEliminated(player.id);
-  const intiface = (toysAllowed ? toyDevices : []).map(device => {
+  const activeToys = toysAllowed ? toyDevices : [];
+  const intiface = activeToys.map(device => {
     const normalDuration = gameToyDurationMs(baseDuration, outcomeMode, device);
     const durationMs = clampInt(Math.round(normalDuration * Math.max(0.1, Number(durationMultiplier) || 1)), cfg.minDurationMs, Math.max(cfg.minDurationMs, cfg.maxDurationMs));
     return {
@@ -74,10 +75,13 @@ async function activateEventPlayer(player, { provider = "any", rolledValue = 0, 
       deviceName: device.name
     };
   });
+  const delivery = typeof summarizeDelivery === "function" ? summarizeDelivery(shockDevices, openshock, activeToys, intiface) : null;
+  if (delivery) recordDeliveryAttempts(delivery, { source: "event", mode: outcomeMode, requestedValue: selectedValue, durationMs: baseDuration });
   return {
     playerId: player.id,
     playerName: player.name,
     provider: normalizedProvider,
+    delivery,
     openshock,
     intiface,
     ok: Boolean(openshock.ok || intiface.some(item => item.ok))
@@ -266,5 +270,15 @@ async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolle
     if (type === "toyTemplateOverride") { context.templateOverride = effect.templateId; continue; }
     results.push(await executeEventActivationEffect(effect, context));
   }
-  return { ok: true, results };
+  return { ok: true, results, delivery: summarizeEventDelivery(results) };
+}
+
+function summarizeEventDelivery(results) {
+  const players = results.flatMap(item => item.results || []).filter(item => item.delivery);
+  return {
+    // A sequence continues in the background, so its later steps are only visible in the device status.
+    delivered: results.some(item => item.started) || players.some(item => ["delivered", "partial"].includes(item.delivery.status)),
+    skipped: players.some(item => item.delivery.status === "skipped"),
+    failures: players.filter(item => item.delivery.failures.length).map(item => ({ playerId: item.playerId, playerName: item.playerName, failures: item.delivery.failures }))
+  };
 }

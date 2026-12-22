@@ -194,6 +194,24 @@ async function endOutputRun(outputRunToken) {
   }
 }
 
+// Stays visible until the next round starts, so the host does not miss it.
+function reportOutputFailure(playerName, failures) {
+  const details = failures.map(item => `${item.name}: ${item.reason}`).join("; ");
+  const text = `Output failed for ${playerName} - ${details}`;
+  log(text);
+  const warning = document.getElementById("outputWarning");
+  if (!warning) return;
+  warning.textContent = warning.textContent ? `${warning.textContent} | ${text}` : text;
+  warning.hidden = false;
+}
+
+function clearOutputFailures() {
+  const warning = document.getElementById("outputWarning");
+  if (!warning) return;
+  warning.textContent = "";
+  warning.hidden = true;
+}
+
 async function sendControl(shocker, selectedValue, outputRunToken = null) {
   const duration = Number(document.getElementById("duration").value || config?.safety?.defaultDurationMs || 700);
   const res = await fetch("/api/control", {

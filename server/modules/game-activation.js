@@ -25,6 +25,7 @@ function recordOutputDeviceAttempt(provider, deviceId, attempt = {}) {
     appliedValue: Number.isFinite(Number(attempt.appliedValue)) ? Number(attempt.appliedValue) : 0,
     durationMs: Number.isFinite(Number(attempt.durationMs)) ? Number(attempt.durationMs) : 0,
     success: attempt.success === true,
+    skipped: attempt.skipped === true,
     error: attempt.success === true ? null : sanitizeOutputStatusError(attempt.error)
   };
   outputDeviceHistory.set(outputDeviceHistoryKey(provider, deviceId), entry);
@@ -279,8 +280,8 @@ function isSameToyConnection(run) {
 function startGameToyRun(device, { rolledValue, mode, shockDurationMs, requireGameIntegration = true, durationMsOverride = null, maxPowerPercentOverride = null, templateOverride = null, outputRunToken = null }) {
   if (typeof presenceDeviceAllowed === 'function' && !presenceDeviceAllowed(device, outputRunToken)) return { ok: false, skipped: true, reason: 'Toy disconnected, blocked or queued output expired' };
   const cfg = gameIntifaceConfig();
-  if (!cfg.enabled) return { ok: false, skipped: true, reason: "Intiface is disabled" };
-  if (requireGameIntegration && !cfg.gameIntegrationEnabled) return { ok: false, skipped: true, reason: "Intiface game integration disabled" };
+  if (!cfg.enabled) return { ok: false, skipped: true, disabled: true, reason: "Intiface is disabled" };
+  if (requireGameIntegration && !cfg.gameIntegrationEnabled) return { ok: false, skipped: true, disabled: true, reason: "Intiface game integration disabled" };
   if (typeof intifaceService === "undefined" || !intifaceService.snapshot()?.ready) return { ok: false, reason: "Intiface disconnected" };
   const rawDevice = rawIntifaceDeviceForConfigured(device);
   if (!rawDevice) return { ok: false, reason: "Toy disconnected" };
@@ -555,6 +556,42 @@ async function controlHostDevice({ playerId, provider, deviceId, mode = null, in
   return { playerId: found.player.id, playerName: found.player.name, deviceId: id, deviceName: found.device.name, ...result };
 }
 
+// Says per device whether the provider accepted the output. A hit counts when at least one device did.
+// "skipped" means nothing was supposed to be sent, for example at 0% power. It is not a failure.
+function summarizeDelivery(shockDevices, openshock, toyDevices, intiface) {
+  const shocks = shockDevices.map(device => {
+    const sent = (openshock.devices || []).find(item => String(item.id) === String(device.id));
+    const base = { provider: "openshock", id: device.id, name: device.memberName || device.name, appliedValue: Number(sent?.intensity || 0), durationMs: sent?.duration };
+    if (clampPercent(device.intensityMultiplier) <= 0) return { ...base, status: "skipped", reason: "Device power is 0%" };
+    if (openshock.ok && !openshock.skipped && sent) return { ...base, status: "delivered" };
+    const unconfirmed = /timed out/i.test(openshock.error || "");
+    const reason = !sent ? "Device is offline, blocked or its connection changed"
+      : unconfirmed ? "No answer in time. The output may still have been delivered"
+      : openshock.error || `OpenShock returned HTTP ${openshock.statusCode || "error"}`;
+    return { ...base, status: "failed", unconfirmed, reason: sanitizeOutputStatusError(reason) };
+  });
+  const toys = toyDevices.map((device, index) => {
+    const result = intiface[index] || {};
+    const base = { provider: "intiface", id: device.id, name: device.memberName || device.name, appliedValue: Number(result.maxPowerPercent || 0), durationMs: result.durationMs };
+    if (result.ok && !result.skipped) return { ...base, status: "delivered" };
+    if (result.ok || result.disabled) return { ...base, status: "skipped", reason: result.reason };
+    return { ...base, status: "failed", reason: sanitizeOutputStatusError(result.error || result.reason) };
+  });
+  const devices = [...shocks, ...toys];
+  const failures = devices.filter(item => item.status === "failed");
+  const delivered = devices.some(item => item.status === "delivered");
+  return { status: delivered ? failures.length ? "partial" : "delivered" : failures.length ? "failed" : "skipped", devices, failures };
+}
+
+function recordDeliveryAttempts(delivery, { mode, requestedValue, durationMs, source = "game" }) {
+  for (const item of delivery.devices) {
+    recordOutputDeviceAttempt(item.provider, item.id, {
+      source, mode, requestedValue, appliedValue: item.appliedValue, durationMs: item.durationMs ?? durationMs,
+      success: item.status === "delivered", skipped: item.status === "skipped", error: item.reason
+    });
+  }
+}
+
 function skipEliminatedToy() {
   return { ok: false, skipped: true, reason: "Player is eliminated" };
 }
@@ -598,28 +635,15 @@ async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shoc
   // The OpenShock request takes time, so the player may have been eliminated in the meantime.
   const toysAllowed = !toyDevices.length || !isPlayerEliminated(player.id);
   const intiface = toyDevices.map(device => ({ ...(toysAllowed ? startGameToyRun : skipEliminatedToy)(device, { rolledValue: selectedValue, mode: outcomeMode, shockDurationMs: duration, outputRunToken }), provider: "intiface", deviceId: device.id, deviceName: device.name }));
-  for (const device of shockDevices) {
-    const applied = (openshock.devices || []).find(item => String(item.id) === String(device.id));
-    recordOutputDeviceAttempt("openshock", device.id, {
-      source: "game", mode: outcomeMode, requestedValue: selectedValue, appliedValue: applied?.intensity ?? 0,
-      durationMs: applied?.duration ?? duration, success: openshock.ok === true && openshock.skipped !== true,
-      error: openshock.error || (openshock.ok === false ? `OpenShock returned HTTP ${openshock.statusCode || "error"}` : openshock.reason)
-    });
-  }
-  for (const item of intiface) recordOutputDeviceAttempt("intiface", item.deviceId, {
-    source: "game", mode: outcomeMode, requestedValue: selectedValue, appliedValue: item.maxPowerPercent ?? 0,
-    durationMs: item.durationMs ?? duration, success: item.ok === true && item.skipped !== true, error: item.error || item.reason
-  });
+  const delivery = summarizeDelivery(shockDevices, openshock, toyDevices, intiface);
+  recordDeliveryAttempts(delivery, { mode: outcomeMode, requestedValue: selectedValue, durationMs: duration });
   if (shockDevices.length && !openshock.ok && !openshock.skipped) {
     console.warn(`[OpenShock] Gameplay activation failed for ${player.name}: ${openshock.error || `HTTP ${openshock.statusCode || "error"}`}`);
   }
   for (const item of intiface) {
     if (!item.ok && !item.skipped) console.warn(`[Intiface] Gameplay activation failed for ${player.name}/${item.deviceName}: ${item.reason || item.error || "unknown error"}`);
   }
-  const values = [
-    ...(openshock.devices || []).map(device => Number(device.intensity || 0)),
-    ...intiface.map(item => Number(item.maxPowerPercent || 0))
-  ];
+  const values = delivery.devices.filter(item => item.status === "delivered").map(item => item.appliedValue);
   return {
     playerId: player.id,
     playerName: player.name,
@@ -628,6 +652,7 @@ async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shoc
     shockDurationMs: duration,
     appliedValue: values.length ? Math.max(...values) : 0,
     providers: { openshock, intiface },
+    delivery,
     ok: Boolean(openshock.ok || intiface.some(item => item.ok))
   };
 }

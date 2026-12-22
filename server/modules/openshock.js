@@ -38,12 +38,14 @@ function cancelPendingOpenShockRequests() {
   cancellableOpenShockRequests.clear();
 }
 
-function markOpenShockRuntimeStatus(ok, { error = null, statusCode = null } = {}) {
-  openShockRuntimeStatus.reachable = Boolean(ok);
+function markOpenShockRuntimeStatus(ok, { error = null, statusCode = null, apiReachable = ok } = {}) {
+  openShockRuntimeStatus.reachable = Boolean(apiReachable);
   openShockRuntimeStatus.lastRequestAt = new Date().toISOString();
   openShockRuntimeStatus.lastError = ok ? null : String(error || (statusCode ? `HTTP ${statusCode}` : "OpenShock request failed"));
   openShockRuntimeStatus.lastStatusCode = statusCode === null || statusCode === undefined ? null : Number(statusCode);
-  if (typeof observeOpenShockPresence === 'function') observeOpenShockPresence(ok);
+  if (typeof observeOpenShockPresence === 'function') observeOpenShockPresence(apiReachable);
+  // Check the device list again soon, instead of keeping every device blocked until the cache expires.
+  if (!apiReachable) shockerCache.expiresAt = Math.min(shockerCache.expiresAt, Date.now() + 2000);
 }
 
 function requestOpenShock(method, apiPath, body, optionsOverride = {}) {
@@ -116,7 +118,10 @@ function requestOpenShock(method, apiPath, body, optionsOverride = {}) {
         debugState.openShockDurations.push(durationMs);
         while (debugState.openShockDurations.length > 100) debugState.openShockDurations.shift();
         if (res.statusCode >= 400) debugState.counters.openShockErrors += 1;
-        markOpenShockRuntimeStatus(res.statusCode >= 200 && res.statusCode < 300, { statusCode: res.statusCode });
+        const accepted = res.statusCode >= 200 && res.statusCode < 300;
+        // A refused command for one device does not mean that the API or the other devices are offline.
+        const commandRefused = method === "POST" && res.statusCode >= 400 && res.statusCode < 500 && ![401, 429].includes(res.statusCode);
+        markOpenShockRuntimeStatus(accepted, { statusCode: res.statusCode, apiReachable: accepted || commandRefused });
         logOpenShockCall({
           time: new Date().toISOString(),
           method,

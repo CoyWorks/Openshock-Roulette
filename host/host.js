@@ -40,20 +40,24 @@ function renderOutputStatus(status) {
         ? `${device.duration.value == null ? "default" : `${device.duration.value}×`} · effective ${device.duration.effectiveMs} ms`
         : `${device.duration?.effectiveMs || 0} ms`;
       const last = device.lastOutput
-        ? `${device.lastOutput.success ? "✓" : "✕"} ${device.lastOutput.mode} · requested ${device.lastOutput.requestedValue} · applied ${device.lastOutput.appliedValue} · ${new Date(device.lastOutput.requestedAt).toLocaleTimeString()}${device.lastOutput.error ? ` · ${esc(device.lastOutput.error)}` : ""}`
+        ? `${device.lastOutput.success ? "✓" : device.lastOutput.skipped ? "–" : "✕"} ${device.lastOutput.mode} · requested ${device.lastOutput.requestedValue} · applied ${device.lastOutput.appliedValue} · ${new Date(device.lastOutput.requestedAt).toLocaleTimeString()}${device.lastOutput.error ? ` · ${esc(device.lastOutput.error)}` : ""}`
         : "No output recorded this run.";
       return `<div class="hostDeviceRow" data-provider="${esc(device.provider)}" data-device-id="${esc(device.id)}">
         <div class="hostDeviceIdentity"><strong>${esc(device.name)}</strong><span class="providerBadge">${providerName}</span></div>
         <div class="hostDeviceFacts"><span class="${readinessClass}">● ${esc(device.connection)} · ${esc(device.readiness)}</span><span>Roles: ${esc(roles)}</span><span>Power: ${esc(device.intensityMultiplier)}%</span><span>Duration: ${esc(duration)}</span></div>
-        <div class="hostDeviceLast ${device.lastOutput?.success === false ? "status-bad" : ""}">${last}</div>
+        <div class="hostDeviceLast ${device.lastOutput?.success === false && !device.lastOutput.skipped ? "status-bad" : ""}">${last}</div>
         <div class="mutedLine">${esc(device.reason || '')}${device.cancelled ? ' · Previous queued output cancelled; a new action is required.' : ''}</div>
         <div class="hostDeviceActions"><button class="hostButton deviceControlJump" data-player="${esc(p.playerId)}" data-provider="${esc(device.provider)}" data-device="${esc(device.id)}" ${device.canActivate ? "" : "disabled"}>Control</button><button class="hostButton reject deviceQuickStop" data-player="${esc(p.playerId)}" data-provider="${esc(device.provider)}" data-device="${esc(device.id)}" ${device.canStop ? "" : "disabled"}>Stop</button></div>
       </div>`;
     }).join("") || `<div class="mutedLine">No assigned devices.</div>`;
     return `<details class="hostDeviceCard" data-player-device-card="${esc(p.playerId)}" ${expanded.has(String(p.playerId)) ? "open" : ""}><summary><strong>${esc(p.name)}</strong><span class="${ready === total && total ? "status-ok" : "status-bad"}">${ready}/${total} devices ready</span></summary><div class="hostDeviceList">${devices}</div></details>`;
   }).join("");
+  // Failures stay listed until the same device responds again.
+  const failures = players.flatMap(p => (p.devices || [])
+    .filter(device => device.lastOutput && !device.lastOutput.success && !device.lastOutput.skipped)
+    .map(device => `<div class="status-bad">⚠ ${esc(p.name)} / ${esc(device.name)}: ${esc(device.lastOutput.error)}</div>`)).join("");
   const transitions = (status?.transitions || []).slice(-4).map(item => `<div>${esc(new Date(item.at).toLocaleTimeString())} · ${esc(players.flatMap(player => player.devices || []).find(device => device.id === item.id && device.provider === item.provider)?.name || item.provider)}: ${esc(item.status)} · ${esc(item.reason)}</div>`).join('');
-  host.innerHTML = `<div class="hostOutputTop">${top} · Hardware: ${esc(status?.hardwareCheck?.status || 'unknown')}</div>${cards}<div class="mutedLine" role="status">${transitions}</div>`;
+  host.innerHTML = `<div class="hostOutputTop">${top} · Hardware: ${esc(status?.hardwareCheck?.status || 'unknown')}</div><div role="alert">${failures}</div>${cards}<div class="mutedLine" role="status">${transitions}</div>`;
   document.querySelectorAll(".deviceControlJump").forEach(button => button.onclick = () => focusManualDevice(button.dataset.player, button.dataset.provider, button.dataset.device));
   document.querySelectorAll(".deviceQuickStop").forEach(button => button.onclick = () => quickStopDevice(button));
   if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo({ top: scrollY });

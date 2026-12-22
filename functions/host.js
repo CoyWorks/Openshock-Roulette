@@ -69,8 +69,19 @@ function markRoundModifierConsumed(roundState, mod, reason = "used") {
   mod.consumedReason = reason;
 }
 
+// Tokens are not used up when their output failed. Effects for the whole round are used up as soon as
+// one player was hit; effects for one player stay available when that player's output failed.
 function consumedRoundModifierIds(roundState) {
-  return Array.from(roundState?.consumedModifierIds || []);
+  const mods = new Map((roundState?.pendingRoundModifiers || []).map(mod => [String(mod.id), mod]));
+  return Array.from(roundState?.consumedModifierIds || []).filter(id => {
+    const mod = mods.get(id);
+    if (mod?.consumedReason === "player eliminated") return true;
+    if (roundState.outputFailed) return false;
+    if (!mod || mod.type === "chaosNextRound") return true;
+    const affectedPlayerId = mod.type === "bodyguardNextRound" ? mod.bodyguardPlayerId
+      : mod.type === "volunteerNextRound" ? mod.playerId : mod.targetPlayerId;
+    return !roundState.failedTargetIds?.has(String(affectedPlayerId || ""));
+  });
 }
 
 // Discard instead of keeping it queued, so it cannot hit the player right after they rejoin.
