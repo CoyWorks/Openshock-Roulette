@@ -17,6 +17,15 @@ function withoutEliminatedTargets(targets) {
   return (targets || []).filter(target => target && !isPlayerEliminated(target.id));
 }
 
+// The server list is leading. Another tab may have eliminated someone.
+function addServerEliminations(serverState) {
+  const missing = (serverState?.eliminatedIds || []).map(String).filter(id => !eliminated.has(id));
+  if (!missing.length) return;
+  missing.forEach(id => eliminated.add(id));
+  renderPlayers();
+  redrawAllWheels();
+}
+
 function setPlayerEliminated(player, value, reason) {
   const playerId = String(player.id);
   if (value) eliminated.add(playerId);
@@ -24,7 +33,7 @@ function setPlayerEliminated(player, value, reason) {
   renderPlayers();
   redrawAllWheels();
   saveSessionState(reason);
-  // The debounced session save is too slow to stop output that is already on its way.
+  // This request is what stores the elimination; the session save does not change it.
   return savePlayerElimination(player, value);
 }
 

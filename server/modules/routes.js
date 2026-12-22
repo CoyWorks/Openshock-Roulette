@@ -691,6 +691,8 @@ var server = http.createServer(async (req, res) => {
       const current = readSessionState();
       incoming.playerStats = mergePlayerStatsForSessionSave(incoming.playerStats, current.playerStats);
       incoming.setupCompleted = typeof incoming.setupCompleted === "boolean" ? incoming.setupCompleted : current.setupCompleted === true;
+      // Only /api/player-elimination and a session reset change this, so an old snapshot cannot undo an opt-out.
+      incoming.eliminatedIds = current.eliminatedIds || [];
       incoming.objectiveAssignments = current.objectiveAssignments || {};
       incoming.playerPoints = current.playerPoints || {};
       incoming.playerTokens = current.playerTokens || {};

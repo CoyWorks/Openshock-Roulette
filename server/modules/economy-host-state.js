@@ -215,11 +215,12 @@ function hostEventCardsView() {
 }
 
 async function getHostState() {
-  const state = readSessionState();
   const { shockers } = await getShockers();
-  const players = await publicPlayers(shockers, state);
-  const publicObjectives = publicObjectiveViews(state, players);
+  const players = await publicPlayers(shockers);
   const outputStatus = await getOutputStatusSnapshot(players);
+  // No await between read and write: other requests may change the session in the meantime.
+  const state = readSessionState();
+  const publicObjectives = publicObjectiveViews(state, players);
   writeSessionState(state);
   return {
     roundNumber: state.roundNumber,

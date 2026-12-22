@@ -80,6 +80,7 @@ async function spinRound() {
     let serverPendingRoundModifiers = [];
     try {
       const serverState = await getServerSessionState();
+      addServerEliminations(serverState);
       serverPendingRoundModifiers = Array.isArray(serverState.pendingRoundModifiers) ? serverState.pendingRoundModifiers : [];
     } catch (err) {
       log(`Pending modifier load skipped: ${err.message}`);
