@@ -55,7 +55,7 @@ async function createBrowserGame({ players, session = {}, eventCards = [], confi
     else if (route === '/api/session') data = JSON.parse(JSON.stringify(state));
     else if (route === '/api/output-run') data = { outputRunToken: 'run' };
     else if (route === '/api/output-status') data = { providers: {}, players: players.map(player => ({ playerId: player.id, devices: player.devices.map(device => ({ ...device, canActivate: device.online !== false, mappingReady: true })) })) };
-    else if (route === '/api/event-effects/run') data = hooks.event?.(body) || { delivery: { delivered: true, skipped: false, failures: [] } };
+    else if (route === '/api/event-effects/run') data = await hooks.event?.(body) || { delivery: { players: [], skipped: false, failures: [] } };
     else if (route === '/api/host/spinner-commands') data = { commands: [] };
     else if (route === '/api/control') {
       controls.push(body.id);

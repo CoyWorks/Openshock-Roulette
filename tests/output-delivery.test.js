@@ -64,19 +64,60 @@ test('a player at 0% power is not hit, but this is not a failure', async () => {
   assert.equal(game.element('outputWarning').hidden, true);
 });
 
-test('a card that replaces normal output only counts when its device effects worked', async () => {
-  const card = { id: 'card', title: 'Card', effects: [{ type: 'suppressNormalActivation' }, { type: 'activateTargetShocks' }] };
-  for (const [delivery, counts] of [[{ delivered: true, failures: [] }, true], [{ delivered: false, failures: [{ playerName: 'A', failures: [failure] }] }, false]]) {
-    const game = await createBrowserGame({
-      players: [players[0]], eventCards: [card], config: { eventCards: { enabled: true, chancePercent: 100, displayDurationMs: 0 } },
-      session: { pendingRoundModifiers: [guarantee('a')] }
-    });
-    game.hooks.event = () => ({ delivery });
-    await game.run('spinRound()');
-    assert.deepEqual(game.controls, []);
-    assert.equal(results(game).length, counts ? 1 : 0);
-    assert.equal(consumed(game).length, counts ? 1 : 0);
-  }
+const replacement = [{ id: 'card', title: 'Card', effects: [{ type: 'suppressNormalActivation' }, { type: 'activateTargetShocks' }] }];
+const cardGame = (eventCards, mods = [guarantee('a')]) => createBrowserGame({
+  players, eventCards, config: { eventCards: { enabled: true, chancePercent: 100, displayDurationMs: 0 } }, session: { pendingRoundModifiers: mods }
+});
+const stat = (game, id, name) => game.run(`playerStats.${id}.${name}`);
+
+test('a card that replaces normal output does not count when nobody received output', async () => {
+  const game = await cardGame(replacement);
+  game.hooks.event = () => ({ delivery: { players: [], skipped: false, failures: [{ playerId: 'a', playerName: 'A', failures: [failure] }] } });
+  await game.run('spinRound()');
+  assert.deepEqual(game.controls, []);
+  assert.deepEqual(results(game), []);
+  assert.deepEqual(consumed(game), []);
+  assert.equal(stat(game, 'a', 'selected') + stat(game, 'a', 'shocked'), 0);
+  assert.match(game.element('outputWarning').textContent, /Collar/);
+});
+
+test('a card at 0% power uses the token, but gives nobody a hit', async () => {
+  const game = await cardGame(replacement);
+  game.hooks.event = () => ({ delivery: { players: [], skipped: true, failures: [] } });
+  await game.run('spinRound()');
+  assert.deepEqual(results(game), []);
+  assert.deepEqual(consumed(game), ['guarantee-a']);
+  assert.equal(stat(game, 'a', 'shocked'), 0);
+});
+
+test('hits from a replacement card go to the players who received them', async () => {
+  const game = await cardGame(replacement);
+  game.hooks.event = () => ({ delivery: { players: [{ playerId: 'b', shocked: true, appliedValue: 12 }], skipped: false, failures: [] } });
+  await game.run('spinRound()');
+  assert.deepEqual(['selected', 'shocked', 'vibes', 'totalIntensity'].map(name => stat(game, 'a', name)), [1, 0, 0, 0], 'the target was only selected');
+  assert.deepEqual(['selected', 'shocked', 'vibes', 'totalIntensity'].map(name => stat(game, 'b', name)), [0, 1, 0, 12], 'the other player was hit');
+  assert.deepEqual(results(game)[0].targets.map(item => [item.playerId, item.appliedValue]), [['b', 12]]);
+  assert.equal(game.run('lastShockedTargets.map(item => item.id).join()'), 'b');
+  assert.equal(game.run('lastSelectedTargets.map(item => item.id).join()'), 'a');
+});
+
+test('a replacement card can give one player a shock and another a vibe, and keeps tokens of a failed player', async () => {
+  const game = await cardGame(replacement, [guarantee('a'), guarantee('b')]);
+  game.hooks.event = () => ({ delivery: { players: [{ playerId: 'b', shocked: false, appliedValue: 0 }], skipped: false, failures: [{ playerId: 'a', playerName: 'A', failures: [failure] }] } });
+  await game.run('spinRound()');
+  assert.deepEqual([stat(game, 'b', 'shocked'), stat(game, 'b', 'vibes')], [0, 1]);
+  assert.equal(results(game)[0].resultType, 'vibe');
+  assert.equal(results(game)[0].targets[0].rolledValue, 0);
+  assert.deepEqual(consumed(game), ['guarantee-b']);
+});
+
+test('Stop All during an extra event effect keeps the normal hit that already happened', async () => {
+  const game = await cardGame([{ id: 'card', title: 'Card', effects: [{ type: 'activateRandomShockPlayers' }] }]);
+  game.hooks.event = async () => { await game.run('stopAll()'); return { delivery: { players: [], skipped: false, failures: [] } }; };
+  await game.run('spinRound()');
+  assert.deepEqual(game.controls, ['a']);
+  assert.equal(stat(game, 'a', 'shocked'), 1);
+  assert.deepEqual(consumed(game), ['guarantee-a']);
 });
 
 function server() {
@@ -129,11 +170,44 @@ test('event effects report failures and show them in the device status', async (
   context.startGameToyRun = () => ({ ok: false, reason: 'Toy disconnected' });
   const effects = [{ type: 'activateTargetDevices' }];
   const failed = await context.runEventDeviceEffects({ effects, targetPlayerIds: ['a'], rolledValue: 40 });
-  assert.equal(failed.delivery.delivered, false);
+  assert.equal(failed.delivery.players.length, 0);
   assert.equal(failed.delivery.failures[0].failures.length, 2);
   assert.equal(context.lastOutputDeviceAttempt('openshock', 's').source, 'event');
   context.requestOpenShock = async () => ({ statusCode: 200 });
-  assert.equal((await context.runEventDeviceEffects({ effects, targetPlayerIds: ['a'], rolledValue: 40 })).delivery.delivered, true);
+  assert.equal((await context.runEventDeviceEffects({ effects, targetPlayerIds: ['a'], rolledValue: 40 })).delivery.players.length, 1);
+});
+
+const sequence = extra => ({ effects: [{ type: 'sequencePlayers', provider: 'shock', count: 2, delayMs: 250, allowRepeat: true, ...extra }], rolledValue: 40, shockDurationMs: 100 });
+
+test('a sequence only counts players whose device accepted a step', async () => {
+  for (const [codes, hits, failures] of [[[500, 500], 0, 2], [[500, 200], 1, 1], [[200, 200], 1, 0]]) {
+    const { context } = server();
+    const answers = [...codes];
+    context.requestOpenShock = async () => ({ statusCode: answers.shift() });
+    const { delivery } = await context.runEventDeviceEffects(sequence(), { waitForSequences: true });
+    assert.equal(answers.length, 0, 'waited for every step');
+    assert.equal(delivery.players.length, hits, codes.join());
+    assert.equal(delivery.failures.length, failures, codes.join());
+    if (hits) assert.deepEqual({ ...delivery.players[0] }, { playerId: 'a', shocked: true, appliedValue: 40 });
+  }
+});
+
+test('Stop All ends the wait for a sequence immediately', async () => {
+  const { context } = server();
+  context.requestOpenShock = async () => ({ statusCode: 200 });
+  const started = Date.now();
+  const run = context.runEventDeviceEffects(sequence({ delayMs: 60000 }), { waitForSequences: true });
+  setTimeout(() => context.cancelPendingOutputRuns(), 50);
+  await assert.rejects(run, /cancelled/);
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('a player who gets a shock and a vibe from one card counts as shocked', async () => {
+  const { context } = server();
+  context.requestOpenShock = async () => ({ statusCode: 200 });
+  context.startGameToyRun = () => ({ ok: true, started: true, maxPowerPercent: 90 });
+  const { delivery } = await context.runEventDeviceEffects({ effects: [{ type: 'activateTargetToys', mode: 'vibe' }, { type: 'activateTargetShocks' }], targetPlayerIds: ['a'], rolledValue: 40 });
+  assert.deepEqual({ ...delivery.players[0] }, { playerId: 'a', shocked: true, appliedValue: 40 });
 });
 
 test('a refused command keeps other devices available; an API failure rechecks them soon', async () => {

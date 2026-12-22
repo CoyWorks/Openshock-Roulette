@@ -5,6 +5,7 @@ function cancelAllEventEffectRuns(reason = "cancelled") {
   for (const run of activeEventEffectRuns.values()) {
     run.cancelled = true;
     run.cancelReason = reason;
+    run.wake?.();
   }
   activeEventEffectRuns.clear();
 }
@@ -81,6 +82,7 @@ async function activateEventPlayer(player, { provider = "any", rolledValue = 0, 
     playerId: player.id,
     playerName: player.name,
     provider: normalizedProvider,
+    mode: outcomeMode,
     delivery,
     openshock,
     intiface,
@@ -103,8 +105,12 @@ function pickRandomPlayers(players, effect) {
   return picked;
 }
 
-function delayEventRun(ms) {
-  return new Promise(resolve => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
+// Stop All wakes a waiting sequence, so nobody has to wait for the rest of its pause.
+function delayEventRun(run, ms) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, Math.max(0, Number(ms) || 0));
+    run.wake = () => { clearTimeout(timer); resolve(); };
+  });
 }
 
 async function executeEventSequence(run) {
@@ -114,7 +120,7 @@ async function executeEventSequence(run) {
       const result = await activateEventPlayer(run.players[i], run.options);
       run.results.push(result);
       // A missing device must not cancel the remaining players' safe outputs.
-      if (i < run.players.length - 1) await delayEventRun(run.delayMs);
+      if (i < run.players.length - 1) await delayEventRun(run, run.delayMs);
     }
   } catch (err) {
     run.error = err.message;
@@ -162,7 +168,8 @@ async function startEventSequence(effect, context) {
     }
   };
   activeEventEffectRuns.set(id, run);
-  executeEventSequence(run).catch(err => console.warn(`[Events] Sequence ${id} failed: ${err.message}`));
+  run.finished = executeEventSequence(run).catch(err => console.warn(`[Events] Sequence ${id} failed: ${err.message}`));
+  context.sequences?.push(run);
   return { ok: true, started: true, runId: id, provider, playerCount: ordered.length, delayMs };
 }
 
@@ -256,10 +263,10 @@ function validateEventDeviceEffect(raw) {
   return effect;
 }
 
-async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolledValue = 0, mode = null, shockDurationMs = 700, outputRunToken = null } = {}) {
+async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolledValue = 0, mode = null, shockDurationMs = 700, outputRunToken = null } = {}, { waitForSequences = false } = {}) {
   assertOutputRunActive(outputRunToken);
   if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
-  const context = { targetPlayerIds, rolledValue, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken };
+  const context = { targetPlayerIds, rolledValue, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken, sequences: [] };
   const results = [];
   for (const raw of Array.isArray(effects) ? effects : []) {
     assertOutputRunActive(outputRunToken);
@@ -270,15 +277,35 @@ async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolle
     if (type === "toyTemplateOverride") { context.templateOverride = effect.templateId; continue; }
     results.push(await executeEventActivationEffect(effect, context));
   }
-  return { ok: true, results, delivery: summarizeEventDelivery(results) };
+  // A started sequence says nothing about its output, so the game waits for the real results.
+  if (waitForSequences && context.sequences.length) {
+    await Promise.all(context.sequences.map(run => run.finished));
+    assertOutputRunActive(outputRunToken);
+    const cancelled = context.sequences.find(run => run.cancelled);
+    if (cancelled) throw new Error(`Event sequence cancelled: ${cancelled.cancelReason || "stopped"}`);
+  }
+  const activations = [...results.flatMap(item => item.results || []), ...context.sequences.flatMap(run => run.results)];
+  return { ok: true, results, delivery: summarizeEventDelivery(activations) };
 }
 
-function summarizeEventDelivery(results) {
-  const players = results.flatMap(item => item.results || []).filter(item => item.delivery);
+// Lists the players whose devices accepted the output. They are not always the selected targets.
+function summarizeEventDelivery(activations) {
+  const known = activations.filter(item => item.delivery);
+  const players = new Map();
+  for (const item of known) {
+    const accepted = item.delivery.devices.filter(device => device.status === "delivered");
+    if (!accepted.length) continue;
+    const id = String(item.playerId);
+    const shocked = item.mode !== "vibe";
+    const previous = players.get(id);
+    // A real hit outranks a vibe when a player received both.
+    if (previous?.shocked && !shocked) continue;
+    const appliedValue = shocked ? Math.max(...accepted.map(device => device.appliedValue)) : 0;
+    players.set(id, { playerId: id, shocked, appliedValue: Math.max(appliedValue, previous?.appliedValue || 0) });
+  }
   return {
-    // A sequence continues in the background, so its later steps are only visible in the device status.
-    delivered: results.some(item => item.started) || players.some(item => ["delivered", "partial"].includes(item.delivery.status)),
-    skipped: players.some(item => item.delivery.status === "skipped"),
-    failures: players.filter(item => item.delivery.failures.length).map(item => ({ playerId: item.playerId, playerName: item.playerName, failures: item.delivery.failures }))
+    players: Array.from(players.values()),
+    skipped: known.some(item => item.delivery.status === "skipped"),
+    failures: known.filter(item => item.delivery.failures.length).map(item => ({ playerId: item.playerId, playerName: item.playerName, failures: item.delivery.failures }))
   };
 }

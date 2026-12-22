@@ -42,6 +42,22 @@ const eventResult = document.getElementById("eventResult");
 const eventContinueBtn = document.getElementById("eventContinueBtn");
 
 
+function eventHits(roundState, delivery) {
+  const appliedById = {};
+  const hitPlayers = [];
+  for (const item of delivery.players) {
+    const player = getShockerById(item.playerId);
+    if (!player) continue;
+    // A vibe counts as 0, like in a normal round. An accepted shock always counts as at least 1.
+    appliedById[player.id] = item.shocked ? Math.max(1, Math.round(item.appliedValue)) : 0;
+    hitPlayers.push(player);
+  }
+  for (const item of delivery.failures) {
+    if (!Object.hasOwn(appliedById, item.playerId)) roundState.failedTargetIds.add(String(item.playerId));
+  }
+  return { appliedById, hitPlayers };
+}
+
 async function endRoundWithoutHit(roundState) {
   if (roundState.outputFailed) {
     fateResult.textContent = "Output failed.";
@@ -256,36 +272,47 @@ async function spinRound() {
     targets = withoutEliminatedTargets(targets);
     if (!targets.length) return await endRoundWithoutHit(roundState);
 
-    const appliedById = roundState.suppressNormalActivation
-      ? Object.fromEntries((targets || []).filter(Boolean).map(target => [target.id, value]))
-      : await activateTargets(targets, value, roundState, outputRunToken, cancellationVersion);
-    if (roundState.suppressNormalActivation) log(`Round ${roundNumber}: Normal physical output suppressed by event ${roundState.card?.title || roundState.card?.id || "card"}.`);
-    assertRoundOutputActive(cancellationVersion);
-    targets = targets.filter(target => Object.hasOwn(appliedById, target.id));
-    if (!targets.length) {
-      roundState.outputFailed = roundState.failedTargetIds.size > 0;
-      return await endRoundWithoutHit(roundState);
+    const wasAll = targetPicked.type === "all";
+    let appliedById;
+    let hitPlayers;
+    if (roundState.suppressNormalActivation) {
+      log(`Round ${roundNumber}: Normal physical output suppressed by event ${roundState.card?.title || roundState.card?.id || "card"}.`);
+      const eventOutput = await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
+      assertRoundOutputActive(cancellationVersion);
+      if (!eventOutput) throw new Error("The event output was cancelled or refused. The round does not count.");
+      // The card decides who receives output. That can be other players than the selected targets.
+      ({ appliedById, hitPlayers } = eventHits(roundState, eventOutput.delivery));
+      if (!hitPlayers.length) {
+        roundState.outputFailed = eventOutput.delivery.failures.length > 0 || !eventOutput.delivery.skipped;
+        return await endRoundWithoutHit(roundState);
+      }
+      recordRoundTargets(targets, { wasAll, countHit: false });
+      recordRoundTargets(hitPlayers, { valueByTargetId: appliedById, countSelected: false });
+    } else {
+      appliedById = await activateTargets(targets, value, roundState, outputRunToken, cancellationVersion);
+      assertRoundOutputActive(cancellationVersion);
+      targets = targets.filter(target => Object.hasOwn(appliedById, target.id));
+      hitPlayers = targets;
+      if (!targets.length) {
+        roundState.outputFailed = roundState.failedTargetIds.size > 0;
+        return await endRoundWithoutHit(roundState);
+      }
+      // The hits above already happened, so they count even if Stop All cancels these extra effects.
+      await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
+      recordRoundTargets(targets, { value, valueByTargetId: appliedById, wasAll });
     }
-    const eventOutput = await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
-    assertRoundOutputActive(cancellationVersion);
-    // These cards replace the normal output, so their device effects decide whether the round counts.
-    if (roundState.suppressNormalActivation && !eventOutput?.delivery?.delivered && !eventOutput?.delivery?.skipped) {
-      roundState.outputFailed = true;
-      return await endRoundWithoutHit(roundState);
-    }
-    recordRoundTargets(targets, { value, valueByTargetId: appliedById, wasAll: targetPicked.type === "all" });
-    if (value > 0) {
-      lastShockedTargets = [...targets];
-    }
+
+    const shockedPlayers = hitPlayers.filter(player => appliedById[player.id] > 0);
+    if (shockedPlayers.length) lastShockedTargets = shockedPlayers;
     lastSelectedTargets = [...targets];
     lastTargetPicked = targetPicked;
-    log(`Round ${roundNumber}: Activated ${targets.length} target(s). ${describeAppliedValues(targets, value, appliedById)}.`);
+    log(`Round ${roundNumber}: Activated ${hitPlayers.length} player(s): ${hitPlayers.map(player => `${player.name} ${describeValue(appliedById[player.id])}`).join(", ")}.`);
     await postRoundResult({
       roundNumber,
       eventId: roundState.card?.id || null,
       eventTitle: roundState.card?.title || null,
-      resultType: value > 0 ? "shock" : "vibe",
-      targets: (targets || []).map(s => ({ playerId: s.id, name: s.name, rolledValue: value, appliedValue: appliedById[s.id] ?? value, devices: (s.devices || []).map(d => ({ provider: d.provider || "openshock", deviceId: d.id, multiplierPercent: d.intensityMultiplier ?? 100 })) }))
+      resultType: shockedPlayers.length ? "shock" : "vibe",
+      targets: hitPlayers.map(s => ({ playerId: s.id, name: s.name, rolledValue: appliedById[s.id] > 0 ? value : 0, appliedValue: appliedById[s.id], devices: (s.devices || []).map(d => ({ provider: d.provider || "openshock", deviceId: d.id, multiplierPercent: d.intensityMultiplier ?? 100 })) }))
     });
     renderPlayers();
     updateStats();
