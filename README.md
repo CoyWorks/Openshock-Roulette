@@ -350,8 +350,8 @@ How the effects work:
 
 | Effect | What it does | When it is used up |
 | --- | --- | --- |
-| Shield | Blocks every hit in the next round: wheel, SHOCK ALL, guaranteed picks, bodyguard redirects and event cards | After that round, even if nothing was blocked |
-| Immunity | Blocks the same hits, but waits until it is needed. A Shield goes first | When it blocks a hit |
+| Shield | Blocks every hit in the next round, including vibration: wheel, SHOCK ALL, guaranteed picks, bodyguard redirects and event cards | After that round, even if nothing was blocked |
+| Immunity | Blocks the same hits, including vibration, but waits until it is needed. A Shield goes first | When the player is picked, before the fate wheel decides between vibration and shock |
 | Mercy | Limits your next hit to Medium. This is a hard limit, whatever else is active | When you are hit |
 | Blessing | Lowers the next hit of one player by 10, with the same Medium limit | When that player is hit |
 | Curse | Raises the next hit of one player by 10, but never above a Mercy, Blessing or event card limit | When that player is hit |
