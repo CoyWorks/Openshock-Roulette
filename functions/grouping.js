@@ -185,13 +185,7 @@ function renderPlayers() {
     const btn = document.createElement("button");
     btn.className = eliminated.has(s.id) ? "good" : "secondary";
     btn.textContent = eliminated.has(s.id) ? "Rejoin" : "Eliminate";
-    btn.onclick = () => {
-      if (eliminated.has(s.id)) eliminated.delete(s.id);
-      else eliminated.add(s.id);
-      renderPlayers();
-      redrawAllWheels();
-      saveSessionState("player elimination toggle");
-    };
+    btn.onclick = () => setPlayerEliminated(s, !eliminated.has(s.id), "player elimination toggle");
 
     row.appendChild(info);
     row.appendChild(btn);
@@ -216,33 +210,47 @@ function formatTargetResultText(targetPicked, targets) {
 }
 
 async function activateTargets(targets, value, roundState = null, outputRunToken = null, cancellationVersion = outputCancellationVersion) {
+  // Only players who really were activated end up in this map.
   const appliedById = {};
-  for (const player of (targets || []).filter(Boolean)) {
+  const activate = async player => {
     assertRoundOutputActive(cancellationVersion);
+    // Elimination is an opt-out: check it again right before every single hit.
+    if (isPlayerEliminated(player.id)) {
+      log(`${player.name} was eliminated during the round. Output skipped.`);
+      return false;
+    }
     const sent = await sendControl(player, value, outputRunToken);
-    appliedById[player.id] = Number(value) === 0 ? 0 : Number(sent?.appliedValue ?? value);
-  }
+    if (sent?.eliminated) {
+      log(`${player.name} is eliminated. The server refused the output.`);
+      return false;
+    }
+    if (!Object.hasOwn(appliedById, player.id)) appliedById[player.id] = Number(value) === 0 ? 0 : Number(sent?.appliedValue ?? value);
+    return true;
+  };
+  const validTargets = (targets || []).filter(Boolean);
+  for (const player of validTargets) await activate(player);
+  const hitTargets = validTargets.filter(player => Object.hasOwn(appliedById, player.id));
 
   const doubleChance = roundState?.doubleHitChanceOverride !== null && roundState?.doubleHitChanceOverride !== undefined
     ? Math.max(0, Math.min(100, Number(roundState.doubleHitChanceOverride)))
     : getPercent("doubleHitChance");
-  if (value > 0 && rollPercent(doubleChance)) {
+  if (value > 0 && hitTargets.length && rollPercent(doubleChance)) {
     const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
     log(`Hidden double-hit triggered. Second hit in ${secondDelay} ms.`);
     await sleep(secondDelay);
     assertRoundOutputActive(cancellationVersion);
-    for (const player of (targets || []).filter(Boolean)) await sendControl(player, value, outputRunToken);
+    for (const player of hitTargets) await activate(player);
   }
 
   const forcedDoubleIds = roundState?.forcedDoubleShockTargetIds || new Set();
-  const forcedTargets = (targets || []).filter(player => forcedDoubleIds.has(String(player.id)));
+  const forcedTargets = hitTargets.filter(player => forcedDoubleIds.has(String(player.id)));
   if (value > 0 && forcedTargets.length) {
     const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
     log(`Forced double-shock token triggered for ${forcedTargets.map(player => player.name).join(", ")}. Second hit in ${secondDelay} ms.`);
     await sleep(secondDelay);
     assertRoundOutputActive(cancellationVersion);
     for (const player of forcedTargets) {
-      await sendControl(player, value, outputRunToken);
+      if (!await activate(player)) continue;
       const mod = (roundState.pendingRoundModifiers || []).find(m => m.type === "forcedDoubleShockNextRound" && String(m.targetPlayerId) === String(player.id));
       if (mod) markRoundModifierConsumed(roundState, mod, "forced double shock applied");
     }

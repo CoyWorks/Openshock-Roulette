@@ -12,7 +12,7 @@ const sendControl=async(player,value,token)=>{calls.push({id:player.id,value,tok
 const document={getElementById:()=>({value:1000})};
 let cancellationVersion=0;
 const assertRoundOutputActive=version=>{if(version!==cancellationVersion)throw new Error("Round cancelled by Stop All");};
-const activateTargets=new Function("sendControl","getPercent","rollPercent","document","randInt","log","sleep","markRoundModifierConsumed","outputCancellationVersion","assertRoundOutputActive",`${fnSource}\nreturn activateTargets;`)(sendControl,()=>0,()=>false,document,()=>1000,()=>{},async()=>{},()=>{},cancellationVersion,assertRoundOutputActive);
+const activateTargets=new Function("sendControl","getPercent","rollPercent","document","randInt","log","sleep","markRoundModifierConsumed","outputCancellationVersion","assertRoundOutputActive","isPlayerEliminated",`${fnSource}\nreturn activateTargets;`)(sendControl,()=>0,()=>false,document,()=>1000,()=>{},async()=>{},()=>{},cancellationVersion,assertRoundOutputActive,()=>false);
 (async()=>{
  const player={id:"p1",name:"Player"};
  let applied=await activateTargets([player],0,{});

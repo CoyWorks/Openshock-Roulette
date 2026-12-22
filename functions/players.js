@@ -3,6 +3,31 @@ function activeShockers() {
   return shockers.filter(s => !eliminated.has(s.id));
 }
 
+function isPlayerEliminated(playerId) {
+  return eliminated.has(String(playerId));
+}
+
+// Use this instead of getShockerById() whenever the result can receive output.
+function getActivePlayerById(playerId) {
+  const player = getShockerById(playerId);
+  return player && !isPlayerEliminated(player.id) ? player : null;
+}
+
+function withoutEliminatedTargets(targets) {
+  return (targets || []).filter(target => target && !isPlayerEliminated(target.id));
+}
+
+function setPlayerEliminated(player, value, reason) {
+  const playerId = String(player.id);
+  if (value) eliminated.add(playerId);
+  else eliminated.delete(playerId);
+  renderPlayers();
+  redrawAllWheels();
+  saveSessionState(reason);
+  // The debounced session save is too slow to stop output that is already on its way.
+  return savePlayerElimination(player, value);
+}
+
 function getPlayerMultiplier(playerId) {
   const raw = playerMultipliers?.[playerId];
   const value = Number(raw === undefined || raw === null || raw === "" ? 100 : raw);
@@ -123,8 +148,8 @@ function pickPlayerByStat(statName, direction = "least", excludedIds = new Set()
 
 function pickPlayerBySelector(selector, excludedIds = new Set()) {
   switch (selector) {
-    case "lastSelected": return lastSelectedTargets[0] || null;
-    case "lastShocked": return lastShockedTargets[0] || null;
+    case "lastSelected": return withoutEliminatedTargets(lastSelectedTargets)[0] || null;
+    case "lastShocked": return withoutEliminatedTargets(lastShockedTargets)[0] || null;
     case "leastShocked": return pickPlayerByStat("shocked", "least", excludedIds);
     case "mostShocked": return pickPlayerByStat("shocked", "most", excludedIds);
     case "leastSelected": return pickPlayerByStat("selected", "least", excludedIds);
@@ -289,13 +314,7 @@ function renderPlayers() {
     const btn = document.createElement("button");
     btn.className = eliminated.has(s.id) ? "good" : "secondary";
     btn.textContent = eliminated.has(s.id) ? "Rejoin" : "Eliminate";
-    btn.onclick = () => {
-      if (eliminated.has(s.id)) eliminated.delete(s.id);
-      else eliminated.add(s.id);
-      renderPlayers();
-      redrawAllWheels();
-      saveSessionState("player elimination toggle");
-    };
+    btn.onclick = () => setPlayerEliminated(s, !eliminated.has(s.id), "player elimination toggle");
 
     row.appendChild(info);
     row.appendChild(btn);

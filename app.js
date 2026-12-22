@@ -41,39 +41,15 @@ const eventResult = document.getElementById("eventResult");
 const eventContinueBtn = document.getElementById("eventContinueBtn");
 
 
-async function activateTargets(targets, value, roundState = null, outputRunToken = null, cancellationVersion = outputCancellationVersion) {
-  const appliedById = {};
-  for (const s of targets) {
-    assertRoundOutputActive(cancellationVersion);
-    const appliedValue = applyPlayerMultiplier(value, s.id);
-    appliedById[s.id] = appliedValue;
-    await sendControl(s, appliedValue, outputRunToken);
-  }
-
-  const doubleChance = roundState?.doubleHitChanceOverride !== null && roundState?.doubleHitChanceOverride !== undefined
-    ? Math.max(0, Math.min(100, Number(roundState.doubleHitChanceOverride)))
-    : getPercent("doubleHitChance");
-  if (value > 0 && rollPercent(doubleChance)) {
-    const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
-    log(`Hidden double-hit triggered. Second hit in ${secondDelay} ms.`);
-    await sleep(secondDelay);
-    assertRoundOutputActive(cancellationVersion);
-    for (const s of targets) await sendControl(s, appliedById[s.id] ?? applyPlayerMultiplier(value, s.id), outputRunToken);
-  }
-  const forcedDoubleIds = roundState?.forcedDoubleShockTargetIds || new Set();
-  const forcedTargets = (targets || []).filter(s => forcedDoubleIds.has(String(s.id)));
-  if (value > 0 && forcedTargets.length) {
-    const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
-    log(`Forced double-shock token triggered for ${forcedTargets.map(s => s.name).join(", ")}. Second hit in ${secondDelay} ms.`);
-    await sleep(secondDelay);
-    assertRoundOutputActive(cancellationVersion);
-    for (const s of forcedTargets) await sendControl(s, appliedById[s.id] ?? applyPlayerMultiplier(value, s.id), outputRunToken);
-    for (const s of forcedTargets) {
-      const mod = (roundState.pendingRoundModifiers || []).find(m => m.type === "forcedDoubleShockNextRound" && String(m.targetPlayerId) === String(s.id));
-      if (mod) markRoundModifierConsumed(roundState, mod, "forced double shock applied");
-    }
-  }
-  return appliedById;
+async function endRoundWithoutTargets(roundState) {
+  targetResult.textContent = "No active target";
+  fateResult.textContent = "No output sent.";
+  setMainResult("Target eliminated - round ended without output.", "safe");
+  log(`Round ${roundNumber}: ended without output because no active target remained.`);
+  lastSelectedTargets = [];
+  lastTargetPicked = null;
+  await consumeRoundModifiers(consumedRoundModifierIds(roundState));
+  saveSessionState("round ended - targets eliminated");
 }
 
 async function spinRound() {
@@ -253,11 +229,17 @@ async function spinRound() {
     log(`Round ${roundNumber}: ${mainText}. Activation in ${hitDelay} ms.`);
     await sleep(hitDelay);
 
+    // Someone may have been eliminated while the wheels were spinning.
+    targets = withoutEliminatedTargets(targets);
+    if (!targets.length) return await endRoundWithoutTargets(roundState);
+
     const appliedById = roundState.suppressNormalActivation
       ? Object.fromEntries((targets || []).filter(Boolean).map(target => [target.id, value]))
       : await activateTargets(targets, value, roundState, outputRunToken, cancellationVersion);
     if (roundState.suppressNormalActivation) log(`Round ${roundNumber}: Normal physical output suppressed by event ${roundState.card?.title || roundState.card?.id || "card"}.`);
     assertRoundOutputActive(cancellationVersion);
+    targets = targets.filter(target => Object.hasOwn(appliedById, target.id));
+    if (!targets.length) return await endRoundWithoutTargets(roundState);
     await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
     recordRoundTargets(targets, { value, valueByTargetId: appliedById, wasAll: targetPicked.type === "all" });
     if (value > 0) {
@@ -293,11 +275,8 @@ function eliminateOne() {
     return;
   }
   const picked = active[Math.floor(Math.random() * active.length)];
-  eliminated.add(picked.id);
-  renderPlayers();
-  redrawAllWheels();
+  setPlayerEliminated(picked, true, "random elimination");
   log(`Eliminated 1: ${picked.name}`);
-  saveSessionState("random elimination");
 }
 
 async function resetGame(writeLog=true, { save = true, resetServer = false } = {}) {

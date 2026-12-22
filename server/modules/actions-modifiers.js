@@ -94,6 +94,7 @@ async function handlePlayerAction(req, res, playerId, url) {
   } else if (type === "guaranteedPick") {
     const targetPlayerId = String(body.targetPlayerId || "");
     if (!targetPlayerId) return sendJson(res, 400, { error: "Pick a target player" });
+    if (isPlayerEliminated(targetPlayerId, state)) return sendJson(res, 400, { error: "That player is eliminated" });
     if (!spendPlayerToken(state, playerId, "guarantee", 1)) return sendJson(res, 400, { error: "No guarantee token available" });
     result = queueRoundModifier(state, { type: "guaranteedPickNextRound", playerId, targetPlayerId, tokenType: "guarantee" });
   } else if (type === "bodyguardOffer") {

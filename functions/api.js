@@ -196,6 +196,21 @@ async function sendControl(shocker, selectedValue, outputRunToken = null) {
   return data.sent;
 }
 
+async function savePlayerElimination(player, value) {
+  try {
+    const res = await fetch("/api/player-elimination", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId: player.id, eliminated: value })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not save elimination");
+    if (data.stopFailed) log(`${player.name} is eliminated, but not every device confirmed the stop. Use STOP ALL if output continues.`);
+  } catch (err) {
+    log(`Server elimination update failed for ${player.name}: ${err.message}${value ? ". Use STOP ALL if output continues." : ""}`);
+  }
+}
+
 async function stopAll() {
   outputCancellationVersion += 1;
   try {

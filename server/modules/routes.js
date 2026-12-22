@@ -472,6 +472,7 @@ var server = http.createServer(async (req, res) => {
       const targetPlayerId = String(body.targetPlayerId || "");
       if (!targetPlayerId) return sendJson(res, 400, { error: "Pick a target player" });
       const state = readSessionState();
+      if (isPlayerEliminated(targetPlayerId, state)) return sendJson(res, 400, { error: "That player is eliminated" });
       const modifier = queueRoundModifier(state, { type: "guaranteedPickNextRound", source: "host", targetPlayerId, tokenType: "guarantee" });
       writeSessionState(state);
       return sendJson(res, 200, { ok: true, modifier });
@@ -726,6 +727,12 @@ var server = http.createServer(async (req, res) => {
       writeSessionState(state);
       const saved = readSessionState().playerMultipliers || state.playerMultipliers;
       return sendJson(res, 200, { ok: true, playerMultipliers: saved });
+    }
+
+    if (url.pathname === "/api/player-elimination" && req.method === "POST") {
+      if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Admin endpoint is localhost only" });
+      try { return sendJson(res, 200, await setPlayerElimination(await readBody(req))); }
+      catch (err) { return sendJson(res, /Unknown player/.test(err.message) ? 404 : 400, { error: err.message }); }
     }
 
     if (url.pathname === "/api/session/reset" && req.method === "POST") {

@@ -73,6 +73,12 @@ function consumedRoundModifierIds(roundState) {
   return Array.from(roundState?.consumedModifierIds || []);
 }
 
+// Discard instead of keeping it queued, so it cannot hit the player right after they rejoin.
+function discardModifierForEliminatedPlayer(roundState, mod, playerId) {
+  markRoundModifierConsumed(roundState, mod, "player eliminated");
+  log(`Pending ${mod.type} ignored: ${getShockerName(playerId, playerId)} is eliminated.`);
+}
+
 function applyPendingModifiersBeforeTarget(roundState) {
   const mods = roundState.pendingRoundModifiers || [];
   roundState.bodyguardRedirects = new Map();
@@ -81,7 +87,7 @@ function applyPendingModifiersBeforeTarget(roundState) {
       const protectedId = String(mod.targetPlayerId);
       const bodyguardId = String(mod.bodyguardPlayerId);
       const protectedPlayer = getShockerById(protectedId);
-      const bodyguard = getShockerById(bodyguardId);
+      const bodyguard = getActivePlayerById(bodyguardId);
       if (protectedPlayer && bodyguard && protectedId !== bodyguardId) {
         roundState.bodyguardRedirects.set(protectedId, { protectedId, bodyguardId, protectedPlayer, bodyguard, modifierId: mod.id });
         log(`Pending modifier: ${bodyguard.name} is bodyguarding ${protectedPlayer.name}.`);
@@ -103,16 +109,20 @@ function applyPendingModifiersBeforeTarget(roundState) {
       log(`Pending modifier: forced double shock armed for ${getShockerName(mod.targetPlayerId, mod.targetPlayerId)}.`);
     }
     if (mod.type === "volunteerNextRound" && mod.playerId) {
-      const volunteer = getShockerById(mod.playerId);
-      if (volunteer) {
+      const volunteer = getActivePlayerById(mod.playerId);
+      if (!volunteer && isPlayerEliminated(mod.playerId)) {
+        discardModifierForEliminatedPlayer(roundState, mod, mod.playerId);
+      } else if (volunteer) {
         roundState.extraTargets.push(volunteer);
         markRoundModifierConsumed(roundState, mod, "volunteer applied");
       }
     }
 
     if (mod.type === "guaranteedPickNextRound" && mod.targetPlayerId) {
-      const guaranteed = getShockerById(mod.targetPlayerId);
-      if (guaranteed && !roundState.guaranteedTargets.some(s => String(s.id) === String(guaranteed.id))) {
+      const guaranteed = getActivePlayerById(mod.targetPlayerId);
+      if (!guaranteed && isPlayerEliminated(mod.targetPlayerId)) {
+        discardModifierForEliminatedPlayer(roundState, mod, mod.targetPlayerId);
+      } else if (guaranteed && !roundState.guaranteedTargets.some(s => String(s.id) === String(guaranteed.id))) {
         roundState.guaranteedTargets.push(guaranteed);
         markRoundModifierConsumed(roundState, mod, "guaranteed pick applied");
         log(`Guaranteed pick active: ${guaranteed.name} will be included this round.`);
@@ -152,7 +162,7 @@ function applyPendingModifiersAfterTarget(roundState, targetPicked, targets) {
   for (const mod of mods) {
     if (mod.type === "bodyguardNextRound") {
       const protectedId = String(mod.targetPlayerId || "");
-      const bodyguard = getShockerById(mod.bodyguardPlayerId);
+      const bodyguard = getActivePlayerById(mod.bodyguardPlayerId);
       const protectedPlayer = getShockerById(protectedId);
       const selectedProtected = targets.some(t => String(t.id) === protectedId);
       const alreadyRedirected = targetPicked?.bodyguardRedirect && String(targetPicked?.originalShocker?.id || "") === protectedId;
