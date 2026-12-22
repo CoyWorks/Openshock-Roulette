@@ -201,6 +201,10 @@
     "logIncomingRequests": true,
     "logOpenShockRequests": true,
     "logSlowRequests": true,
+    "logRoutineRequests": false,
+    "maxLogFileMb": 5,
+    "oldLogFiles": 3,
+    "appLogMaxRows": 10000,
     "slowRequestThresholdMs": 1000,
     "includeQueryString": true
   },

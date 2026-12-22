@@ -48,11 +48,16 @@ async function startTestServer() {
   };
   return {
     request,
+    directory,
     async addPlayer(name, { withDevice = true } = {}) {
       const { data } = await request('/api/setup/action', { action: 'createPlayer', name });
       const player = data.players.find(item => item.name === name);
       if (withDevice) await request('/api/setup/action', { action: 'assignDevice', playerId: player.id, provider: 'openshock', deviceId: `fake-${name}` });
       return player.id;
+    },
+    signal(name) {
+      child.kill(name);
+      return exited;
     },
     async stop() {
       child.kill();

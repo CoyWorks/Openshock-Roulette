@@ -10,6 +10,7 @@ var { createServerPaths } = require("./paths");
 var { sendDiagnosticsHtml, serveHtmlFile, serveRoleStaticFile, serveStaticFile } = require("./static-files");
 var { requestAccessError } = require("./request-access");
 var { normalizeSafety } = require("./output-safety");
+var { createLogWriter, isRoutineRequest } = require("./log-files");
 
 var APP_VERSION = String(PACKAGE_JSON.version || "0.0.0");
 var APP_USER_AGENT = `OpenShock-Roulette/${APP_VERSION} (local-party-game)`;
@@ -75,6 +76,7 @@ function debugConfig() {
   return {
     enabled: cfg.debug?.enabled ?? process.env.OSR_DEBUG_ENABLED !== "false",
     logIncomingRequests: cfg.debug?.logIncomingRequests ?? process.env.OSR_LOG_INCOMING !== "false",
+    logRoutineRequests: cfg.debug?.logRoutineRequests === true,
     logOpenShockRequests: cfg.debug?.logOpenShockRequests ?? process.env.OSR_LOG_OPENSHOCK !== "false",
     logSlowRequests: cfg.debug?.logSlowRequests ?? process.env.OSR_LOG_SLOW !== "false",
     slowRequestThresholdMs: clampNumber(cfg.debug?.slowRequestThresholdMs ?? process.env.OSR_SLOW_REQUEST_MS ?? 1000, 50, 60000),
@@ -89,18 +91,27 @@ function pushRing(name, entry) {
   while (arr.length > MAX_DEBUG_RING_SIZE) arr.shift();
 }
 
+function logLimits(debug = readConfig().debug || {}) {
+  return {
+    maxBytes: clampNumber(debug.maxLogFileMb ?? 5, 1, 100) * 1024 * 1024,
+    keep: clampNumber(debug.oldLogFiles ?? 3, 0, 20),
+    appLogRows: clampNumber(debug.appLogMaxRows ?? 10000, 100, 1000000)
+  };
+}
+
+var logWriter = createLogWriter({ directory: LOG_DIR, limits: logLimits });
+process.on("exit", () => logWriter.flushSync());
+// Ctrl+C ends the process immediately, which would lose the last log lines. A second Ctrl+C still does.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.once(signal, () => logWriter.close().finally(() => process.exit(code)));
+
 function appendJsonLine(fileName, entry) {
-  try {
-    fs.mkdirSync(LOG_DIR, { recursive: true });
-    fs.appendFileSync(path.join(LOG_DIR, fileName), JSON.stringify(entry) + os.EOL, "utf8");
-  } catch (err) {
-    console.warn(`Could not write debug log ${fileName}: ${err.message}`);
-  }
+  logWriter.append(fileName, entry);
 }
 
 function logIncomingRequest(entry) {
   const dbg = debugConfig();
   if (!dbg.enabled || !dbg.logIncomingRequests) return;
+  if (!dbg.logRoutineRequests && entry.responseTimeMs < dbg.slowRequestThresholdMs && isRoutineRequest(entry)) return;
   pushRing("incomingRequests", entry);
   appendJsonLine("incoming-api.log", entry);
 }

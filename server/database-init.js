@@ -125,8 +125,17 @@ function appendLog(db, type, title, description, data = {}) {
   }
 }
 
+function pruneAppLog(db, maxRows) {
+  try {
+    db.prepare("DELETE FROM app_log WHERE id <= (SELECT MAX(id) FROM app_log) - ?").run(maxRows);
+  } catch (err) {
+    console.warn(`WARNING: Could not clean up app log: ${err.message}`);
+  }
+}
+
 module.exports = {
   initializeDatabase,
   readObjectivesFileNormalized,
-  appendLog
+  appendLog,
+  pruneAppLog
 };

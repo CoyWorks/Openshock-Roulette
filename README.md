@@ -350,8 +350,8 @@ How the effects work:
 
 | Effect | What it does | When it is used up |
 | --- | --- | --- |
-| Shield | Blocks every hit in the next round: wheel, SHOCK ALL, guaranteed picks, bodyguard redirects and event cards | After that round, even if nothing was blocked |
-| Immunity | Blocks the same hits, but waits until it is needed. A Shield goes first | When it blocks a hit |
+| Shield | Blocks every hit in the next round, including vibration: wheel, SHOCK ALL, guaranteed picks, bodyguard redirects and event cards | After that round, even if nothing was blocked |
+| Immunity | Blocks the same hits, including vibration, but waits until it is needed. A Shield goes first | When the player is picked, before the fate wheel decides between vibration and shock |
 | Mercy | Limits your next hit to Medium. This is a hard limit, whatever else is active | When you are hit |
 | Blessing | Lowers the next hit of one player by 10, with the same Medium limit | When that player is hit |
 | Curse | Raises the next hit of one player by 10, but never above a Mercy, Blessing or event card limit | When that player is hit |
@@ -447,6 +447,10 @@ Useful for checking:
 - Safe test controls
 - Pre-flight readiness checks
 
+Logs have a limited size. Each of the three files in `logs/` is renamed at 5 MB, and three older files are kept, so together they use about 60 MB at most. The database keeps the last 10,000 events. Successful requests that pages repeat every few seconds are not logged. Change this under `debug` in `config/config.json` with `maxLogFileMb`, `oldLogFiles`, `appLogMaxRows` and `logRoutineRequests`.
+
+Logs can contain IP addresses, device IDs and activation details. Stop the server and delete the `logs/` folder to remove them.
+
 Diagnostics exports are redacted by default so obvious secrets are not dumped into bug reports. Still review exports before sharing them, because computers are clever and humans are tired.
 
 Useful when investigating reports such as:
@@ -515,7 +519,7 @@ Same chaos. Less spaghetti.
 ```powershell
 git clone https://github.com/Coyseinri/Openshock-Roulette.git
 cd Openshock-Roulette
-npm install
+npm ci
 npm test
 npm start
 ```
@@ -735,7 +739,7 @@ The application intentionally stays boring where boring is useful:
 - Static frontend files
 - SQLite through Node's built-in `node:sqlite`
 - Config and runtime state kept local
-- Regression tests through `npm test`
+- Regression tests through `npm test`, run on Linux and Windows for every pull request. They never need a token, hardware or a connection to OpenShock
 
 Most v1.4 work lives in focused modules instead of giant entry files: Setup owns player/device assignment, Intiface mapping owns Toy profiles and feature roles, game activation owns final output decisions, and Diagnostics owns the uncomfortable truth.
 

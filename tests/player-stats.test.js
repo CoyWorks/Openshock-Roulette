@@ -10,8 +10,8 @@ const catalog = JSON.parse(fs.readFileSync(path.join(root, 'config', 'objectives
 
 function server() {
   const context = {
-    console, require: name => name === './database-init' ? { appendLog() {}, readObjectivesFileNormalized: () => catalog } : require(name),
-    CONFIG: { fateWheel: [] }, getDatabase: () => ({}),
+    console, require: name => name === './database-init' ? { appendLog() {}, pruneAppLog() {}, readObjectivesFileNormalized: () => catalog } : require(name),
+    CONFIG: { fateWheel: [] }, logLimits: () => ({ appLogRows: 100 }), getDatabase: () => ({}),
     clampInt: (n, min, max) => Math.max(min, Math.min(max, Math.round(Number.isFinite(Number(n)) ? Number(n) : min)))
   };
   vm.createContext(context);
