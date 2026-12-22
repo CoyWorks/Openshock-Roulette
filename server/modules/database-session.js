@@ -160,6 +160,22 @@ function defaultSessionState() {
   };
 }
 
+// The only list of stored statistics. A name that is missing here is dropped on every save.
+var PLAYER_STAT_NAMES = [
+  "selected", "shocked", "vibes", "safe", "allTargeted", "totalIntensity",
+  "bodyguards", "cursesUsed", "chaosUsed", "tokensBought", "tokensOwned",
+  "highPlusSurvived", "eventCardsExperienced", "sabotageEffects", "redirectedHits",
+  "lastSelectedRound", "lastShockedRound", "lastVibeRound"
+];
+
+function playerStatMaximum(name) {
+  return name === "totalIntensity" ? 100000000 : 1000000;
+}
+
+function normalizePlayerStats(stats) {
+  return Object.fromEntries(PLAYER_STAT_NAMES.map(name => [name, clampInt(stats?.[name] ?? 0, 0, playerStatMaximum(name))]));
+}
+
 function validateSessionState(data) {
   const base = defaultSessionState();
   if (!data || typeof data !== "object") return base;
@@ -182,26 +198,7 @@ function validateSessionState(data) {
   const cleanStats = {};
   for (const [id, stats] of Object.entries(state.playerStats)) {
     if (!id || !stats || typeof stats !== "object") continue;
-    cleanStats[String(id)] = {
-      selected: clampInt(stats.selected ?? 0, 0, 1000000),
-      shocked: clampInt(stats.shocked ?? 0, 0, 1000000),
-      vibes: clampInt(stats.vibes ?? 0, 0, 1000000),
-      safe: clampInt(stats.safe ?? 0, 0, 1000000),
-      allTargeted: clampInt(stats.allTargeted ?? 0, 0, 1000000),
-      totalIntensity: clampInt(stats.totalIntensity ?? 0, 0, 100000000),
-      bodyguards: clampInt(stats.bodyguards ?? 0, 0, 1000000),
-      cursesUsed: clampInt(stats.cursesUsed ?? 0, 0, 1000000),
-      chaosUsed: clampInt(stats.chaosUsed ?? 0, 0, 1000000),
-      tokensBought: clampInt(stats.tokensBought ?? 0, 0, 1000000),
-      tokensOwned: clampInt(stats.tokensOwned ?? 0, 0, 1000000),
-      highPlusSurvived: clampInt(stats.highPlusSurvived ?? 0, 0, 1000000),
-      eventCardsExperienced: clampInt(stats.eventCardsExperienced ?? 0, 0, 1000000),
-      sabotageEffects: clampInt(stats.sabotageEffects ?? 0, 0, 1000000),
-      redirectedHits: clampInt(stats.redirectedHits ?? 0, 0, 1000000),
-      lastSelectedRound: clampInt(stats.lastSelectedRound ?? 0, 0, 1000000),
-      lastShockedRound: clampInt(stats.lastShockedRound ?? 0, 0, 1000000),
-      lastVibeRound: clampInt(stats.lastVibeRound ?? 0, 0, 1000000)
-    };
+    cleanStats[String(id)] = normalizePlayerStats(stats);
   }
   state.playerStats = cleanStats;
   state.objectiveAssignments = data.objectiveAssignments && typeof data.objectiveAssignments === "object" ? data.objectiveAssignments : {};
@@ -262,11 +259,6 @@ function readSessionState() {
 
 
 function mergePlayerStatsForSessionSave(incomingStats, currentStats) {
-  const statNames = [
-    "selected", "shocked", "vibes", "safe", "allTargeted", "totalIntensity",
-    "bodyguards", "cursesUsed", "chaosUsed", "tokensBought", "tokensOwned", "highPlusSurvived", "eventCardsExperienced", "sabotageEffects", "redirectedHits",
-    "lastSelectedRound", "lastShockedRound", "lastVibeRound"
-  ];
   const merged = {};
   const ids = new Set([
     ...Object.keys(currentStats && typeof currentStats === "object" ? currentStats : {}),
@@ -276,10 +268,10 @@ function mergePlayerStatsForSessionSave(incomingStats, currentStats) {
     const current = currentStats?.[id] && typeof currentStats[id] === "object" ? currentStats[id] : {};
     const incoming = incomingStats?.[id] && typeof incomingStats[id] === "object" ? incomingStats[id] : {};
     merged[id] = {};
-    for (const name of statNames) {
+    for (const name of PLAYER_STAT_NAMES) {
       merged[id][name] = Math.max(
-        clampInt(current[name] ?? 0, 0, name === "totalIntensity" ? 100000000 : 1000000),
-        clampInt(incoming[name] ?? 0, 0, name === "totalIntensity" ? 100000000 : 1000000)
+        clampInt(current[name] ?? 0, 0, playerStatMaximum(name)),
+        clampInt(incoming[name] ?? 0, 0, playerStatMaximum(name))
       );
     }
   }

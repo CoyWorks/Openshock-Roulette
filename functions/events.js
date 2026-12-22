@@ -183,6 +183,7 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Device-aware event effect failed");
+    for (const item of data.delivery?.failures || []) reportOutputFailure(item.playerName, item.failures);
     log(`Device-aware event effects started: ${effects.map(effect => effect.type).join(", ")}.`);
     return data;
   } catch (err) {
@@ -301,6 +302,8 @@ async function runPreRoundEvent(pendingRoundModifiers = []) {
     suppressNormalActivation: false,
     deviceEffects: [],
     consumedModifierIds: new Set(),
+    failedTargetIds: new Set(),
+    outputFailed: false,
     guaranteedTargets: [],
     virtualTargets: []
   };

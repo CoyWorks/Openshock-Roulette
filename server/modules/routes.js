@@ -651,7 +651,7 @@ var server = http.createServer(async (req, res) => {
       try {
         const body = await readBody(req);
         assertGameRoundOpen(body.outputRunToken);
-        return sendJson(res, 200, await runEventDeviceEffects(body));
+        return sendJson(res, 200, await runEventDeviceEffects(body, { waitForSequences: true }));
       }
       catch (err) { return sendJson(res, 400, { error: err.message }); }
     }

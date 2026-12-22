@@ -108,15 +108,18 @@ function recordSafeRoundForActivePlayers() {
   });
 }
 
-function recordRoundTargets(targets, { value = null, valueByTargetId = null, wasAll = false } = {}) {
+function recordRoundTargets(targets, { value = null, valueByTargetId = null, wasAll = false, countSelected = true, countHit = true } = {}) {
   const uniqueTargets = Array.from(new Map((targets || []).filter(Boolean).map(s => [s.id, s])).values());
   uniqueTargets.forEach(s => {
     const stats = ensurePlayerStats(s);
-    stats.selected = Math.max(0, Number(stats.selected || 0)) + 1;
-    stats.lastSelectedRound = roundNumber;
+    if (countSelected) {
+      stats.selected = Math.max(0, Number(stats.selected || 0)) + 1;
+      stats.lastSelectedRound = roundNumber;
+    }
 
     if (wasAll) stats.allTargeted = Math.max(0, Number(stats.allTargeted || 0)) + 1;
 
+    if (!countHit) return;
     const actualValue = valueByTargetId && Object.prototype.hasOwnProperty.call(valueByTargetId, s.id) ? Number(valueByTargetId[s.id] || 0) : Number(value || 0);
     if (actualValue > 0) {
       stats.shocked = Math.max(0, Number(stats.shocked || 0)) + 1;

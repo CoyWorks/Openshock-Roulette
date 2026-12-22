@@ -70,6 +70,8 @@ Unmapped, incompatible or ambiguous enabled Toy assignments block setup completi
 
 After a disconnect, delayed hits and template steps for that device are discarded. Other devices remain available. A reconnected Toy must have a unique stable identity and compatible saved mappings before a **new** action can use it. Stop All also invalidates pending preview commands. Automatic retries check connections and device lists only; activation commands are never replayed.
 
+A hit counts when at least one of the player's devices accepted it. If every device fails, the hit is not added to the statistics or rewards and the tokens for that player are kept. If nobody could be hit, the round does not count. The main screen and Host page show which device failed. OSR never repeats a failed activation, because a command without an answer may still have been delivered.
+
 Toy mappings are part of Setup at `/setup#toys`. Existing `/intiface/setup` bookmarks redirect there. Physical hardware tests still need to be performed on the game computer.
 
 ### Safety and Access

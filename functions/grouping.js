@@ -212,7 +212,7 @@ function formatTargetResultText(targetPicked, targets) {
 async function activateTargets(targets, value, roundState = null, outputRunToken = null, cancellationVersion = outputCancellationVersion) {
   // Only players who really were activated end up in this map.
   const appliedById = {};
-  const activate = async player => {
+  const activate = async (player, firstHit = false) => {
     assertRoundOutputActive(cancellationVersion);
     // Elimination is an opt-out: check it again right before every single hit.
     if (isPlayerEliminated(player.id)) {
@@ -224,11 +224,18 @@ async function activateTargets(targets, value, roundState = null, outputRunToken
       log(`${player.name} is eliminated. The server refused the output.`);
       return false;
     }
+    const status = sent?.delivery?.status || "delivered";
+    if (sent?.delivery?.failures?.length) reportOutputFailure(player.name, sent.delivery.failures);
+    if (status === "failed" || status === "skipped") {
+      if (status === "failed" && firstHit) roundState?.failedTargetIds?.add(String(player.id));
+      if (status === "skipped") log(`${player.name}: nothing to send. All devices are disabled or set to 0% power.`);
+      return false;
+    }
     if (!Object.hasOwn(appliedById, player.id)) appliedById[player.id] = Number(value) === 0 ? 0 : Number(sent?.appliedValue ?? value);
     return true;
   };
   const validTargets = (targets || []).filter(Boolean);
-  for (const player of validTargets) await activate(player);
+  for (const player of validTargets) await activate(player, true);
   const hitTargets = validTargets.filter(player => Object.hasOwn(appliedById, player.id));
 
   const doubleChance = roundState?.doubleHitChanceOverride !== null && roundState?.doubleHitChanceOverride !== undefined
