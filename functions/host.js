@@ -192,20 +192,42 @@ function applyPendingModifiersAfterTarget(roundState, targetPicked, targets) {
         log(`${bodyguard.name} bodyguards ${protectedPlayer?.name || protectedId}.`);
       }
     }
-    if ((mod.type === "mercyNextRound" || mod.type === "blessingNextRound") && mod.targetPlayerId && targets.some(t => t.id === String(mod.targetPlayerId))) {
-      const cap = normalizeFateCap(mod.capFateMax || "low");
-      if (cap !== null) roundState.capFateMax = roundState.capFateMax === null ? cap : Math.min(roundState.capFateMax, cap);
-      if (Number(mod.valueOffset || 0)) roundState.valueOffset += Number(mod.valueOffset || 0);
-      markRoundModifierConsumed(roundState, mod, "blessing/mercy applied");
-      log(`Blessing/Mercy applied to ${mod.targetPlayerId}.`);
-    }
-    if (mod.type === "curseNextRound" && mod.targetPlayerId && targets.some(t => t.id === String(mod.targetPlayerId))) {
-      roundState.valueOffset += Number(mod.valueOffset || 10);
-      markRoundModifierConsumed(roundState, mod, "curse applied");
-      log(`Curse applied to ${mod.targetPlayerId}.`);
-    }
   }
   return { targetPicked, targets };
+}
+
+// Runs once the final targets are known. These effects belong to one player, not to the whole round.
+function applyPlayerValueModifiers(roundState, targets) {
+  roundState.playerEffects = new Map();
+  for (const mod of roundState.pendingRoundModifiers || []) {
+    const protects = mod.type === "mercyNextRound" || mod.type === "blessingNextRound";
+    if (!protects && mod.type !== "curseNextRound") continue;
+    const player = targets.find(target => String(target.id) === String(mod.targetPlayerId));
+    if (!player) continue;
+    const effect = roundState.playerEffects.get(String(player.id)) || { offset: 0, cap: null };
+    if (protects) {
+      const cap = normalizeFateCap(mod.capFateMax || "low");
+      if (cap !== null) effect.cap = effect.cap === null ? cap : Math.min(effect.cap, cap);
+      effect.offset += Number(mod.valueOffset || 0);
+    } else {
+      effect.offset += Number(mod.valueOffset || 10);
+    }
+    roundState.playerEffects.set(String(player.id), effect);
+    markRoundModifierConsumed(roundState, mod, protects ? "blessing/mercy applied" : "curse applied");
+    log(`${protects ? "Blessing/Mercy" : "Curse"} applied to ${player.name}.`);
+  }
+  // With one target, the fate wheel can show the lower range as well.
+  roundState.wheelCap = targets.length === 1 ? roundState.playerEffects.get(String(targets[0].id))?.cap ?? null : null;
+}
+
+// A cap is a hard limit, so it is applied after every multiplier and offset.
+function finalValueForPlayer(roundState, rolledValue, playerId) {
+  if (!(rolledValue > 0)) return 0;
+  const effect = roundState.playerEffects?.get(String(playerId));
+  const limits = [Math.min(100, Number(config?.safety?.serverMaxShockIntensity ?? 99)), roundState.capFateMax, effect?.cap]
+    .filter(limit => limit !== null && limit !== undefined);
+  const value = Math.round(rolledValue * Number(roundState.valueMultiplier || 1) + Number(roundState.valueOffset || 0) + Number(effect?.offset || 0));
+  return Math.min(Math.max(1, value), Math.max(0, Math.min(...limits)));
 }
 
 // The server stores the pause, so a reloaded page follows it too. A pause only blocks new rounds.

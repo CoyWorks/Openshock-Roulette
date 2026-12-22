@@ -230,6 +230,8 @@ async function spinRound() {
       return;
     }
 
+    applyPlayerValueModifiers(roundState, targets);
+
     targetResult.textContent = formatTargetResultText(targetPicked, targets);
     setMainResult(targetResult.textContent, targetPicked.type === "all" ? "all" : "hit");
 
@@ -249,16 +251,13 @@ async function spinRound() {
     await sleep(config?.ui?.wheelSpinMs ?? 4200);
     assertRoundOutputActive(cancellationVersion);
 
-    let value = roundState.forceValue !== null && roundState.forceValue !== undefined
+    const fateValue = roundState.forceValue !== null && roundState.forceValue !== undefined
       ? roundState.forceValue
       : pickStrengthFromFate(fatePicked);
-    if (value > 0) {
-      value = Math.round((value * Number(roundState.valueMultiplier || 1)) + Number(roundState.valueOffset || 0));
-      const maxShock = Math.max(1, Math.min(100, Number(config?.safety?.serverMaxShockIntensity ?? 99)));
-      value = Math.max(1, Math.min(maxShock, value));
-    }
-    const previewAppliedById = Object.fromEntries((targets || []).filter(Boolean).map(s => [s.id, value]));
-    const appliedText = describeAppliedValues(targets, value, previewAppliedById);
+    // The value of the round without effects on one player. Event cards use it for other players.
+    const value = finalValueForPlayer(roundState, fateValue, null);
+    roundState.valueByPlayerId = Object.fromEntries(targets.map(target => [target.id, finalValueForPlayer(roundState, fateValue, target.id)]));
+    const appliedText = describeAppliedValues(targets, value, roundState.valueByPlayerId);
     fateResult.textContent = `${fatePicked.name}: ${appliedText}`;
     const mainText = `${formatTargetResultText(targetPicked, targets)} - ${appliedText}`;
     setMainResult(mainText, value === 0 ? "" : (targetPicked.type === "all" ? "all" : "hit"));
@@ -312,7 +311,7 @@ async function spinRound() {
       eventId: roundState.card?.id || null,
       eventTitle: roundState.card?.title || null,
       resultType: shockedPlayers.length ? "shock" : "vibe",
-      targets: hitPlayers.map(s => ({ playerId: s.id, name: s.name, rolledValue: appliedById[s.id] > 0 ? value : 0, appliedValue: appliedById[s.id], devices: (s.devices || []).map(d => ({ provider: d.provider || "openshock", deviceId: d.id, multiplierPercent: d.intensityMultiplier ?? 100 })) }))
+      targets: hitPlayers.map(s => ({ playerId: s.id, name: s.name, rolledValue: appliedById[s.id] > 0 ? roundState.valueByPlayerId[s.id] ?? value : 0, appliedValue: appliedById[s.id], devices: (s.devices || []).map(d => ({ provider: d.provider || "openshock", deviceId: d.id, multiplierPercent: d.intensityMultiplier ?? 100 })) }))
     });
     renderPlayers();
     updateStats();

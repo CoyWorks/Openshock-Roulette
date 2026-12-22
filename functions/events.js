@@ -176,6 +176,7 @@ async function runDeviceAwareEventEffects(roundState, targets, rolledValue, outp
         effects,
         targetPlayerIds: (targets || []).map(player => player.id),
         rolledValue: Number(rolledValue || 0),
+        rolledValueByPlayerId: roundState.valueByPlayerId || {},
         mode: Number(rolledValue || 0) === 0 ? "vibe" : "normal",
         shockDurationMs: duration,
         outputRunToken

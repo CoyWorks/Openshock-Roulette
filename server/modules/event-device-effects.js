@@ -113,11 +113,17 @@ function delayEventRun(run, ms) {
   });
 }
 
+// Targets can have their own value, for example through a Curse or Mercy.
+function eventRolledValue(context, player) {
+  const values = context.rolledValueByPlayerId || {};
+  return Object.hasOwn(values, player.id) ? values[player.id] : context.rolledValue;
+}
+
 async function executeEventSequence(run) {
   try {
     for (let i = 0; i < run.players.length; i += 1) {
       if (run.cancelled || activeEventEffectRuns.get(run.id) !== run) break;
-      const result = await activateEventPlayer(run.players[i], run.options);
+      const result = await activateEventPlayer(run.players[i], { ...run.options, rolledValue: eventRolledValue(run.options, run.players[i]) });
       run.results.push(result);
       // A missing device must not cancel the remaining players' safe outputs.
       if (i < run.players.length - 1) await delayEventRun(run, run.delayMs);
@@ -159,6 +165,7 @@ async function startEventSequence(effect, context) {
     options: {
       provider,
       rolledValue: context.rolledValue,
+      rolledValueByPlayerId: context.rolledValueByPlayerId,
       mode: effect.mode || context.mode,
       shockDurationMs,
       powerMultiplier: Number(effect.powerMultiplier ?? context.powerMultiplier ?? 1),
@@ -196,7 +203,7 @@ async function executeEventActivationEffect(effect, context) {
   for (const player of players) {
     results.push(await activateEventPlayer(player, {
       provider,
-      rolledValue: context.rolledValue,
+      rolledValue: eventRolledValue(context, player),
       mode: effect.mode || context.mode,
       shockDurationMs: context.shockDurationMs,
       powerMultiplier: Number(effect.powerMultiplier ?? context.powerMultiplier ?? 1),
@@ -263,10 +270,10 @@ function validateEventDeviceEffect(raw) {
   return effect;
 }
 
-async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolledValue = 0, mode = null, shockDurationMs = 700, outputRunToken = null } = {}, { waitForSequences = false } = {}) {
+async function runEventDeviceEffects({ effects = [], targetPlayerIds = [], rolledValue = 0, rolledValueByPlayerId = {}, mode = null, shockDurationMs = 700, outputRunToken = null } = {}, { waitForSequences = false } = {}) {
   assertOutputRunActive(outputRunToken);
   if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
-  const context = { targetPlayerIds, rolledValue, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken, sequences: [] };
+  const context = { targetPlayerIds, rolledValue, rolledValueByPlayerId, mode, shockDurationMs, powerMultiplier: 1, durationMultiplier: 1, templateOverride: null, outputRunToken, sequences: [] };
   const results = [];
   for (const raw of Array.isArray(effects) ? effects : []) {
     assertOutputRunActive(outputRunToken);

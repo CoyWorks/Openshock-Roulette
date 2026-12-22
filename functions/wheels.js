@@ -149,8 +149,9 @@ function drawSegmentLabel(ctx, text, cx, cy, r, start, end) {
 function getFateConfigForRound(roundState) {
   let cfg = getFateConfig(true).map(f => ({ ...f }));
   if (roundState?.disabledFateKeys?.size) cfg = cfg.filter(f => !roundState.disabledFateKeys.has(f.key));
-  if (roundState?.capFateMax !== null && roundState?.capFateMax !== undefined) {
-    const max = Number(roundState.capFateMax);
+  const caps = [roundState?.capFateMax, roundState?.wheelCap].filter(cap => cap !== null && cap !== undefined);
+  if (caps.length) {
+    const max = Math.min(...caps.map(Number));
     if (Number.isFinite(max)) cfg = cfg.map(f => ({ ...f, max: Math.min(f.max, max), weight: f.min > max ? 0 : f.weight })).filter(f => f.weight > 0);
   }
   if (roundState?.fateMultipliers?.size) {

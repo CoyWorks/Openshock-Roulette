@@ -219,7 +219,8 @@ async function activateTargets(targets, value, roundState = null, outputRunToken
       log(`${player.name} was eliminated during the round. Output skipped.`);
       return false;
     }
-    const sent = await sendControl(player, value, outputRunToken);
+    const playerValue = roundState?.valueByPlayerId?.[player.id] ?? value;
+    const sent = await sendControl(player, playerValue, outputRunToken);
     if (sent?.eliminated) {
       log(`${player.name} is eliminated. The server refused the output.`);
       return false;
@@ -231,7 +232,7 @@ async function activateTargets(targets, value, roundState = null, outputRunToken
       if (status === "skipped") log(`${player.name}: nothing to send. All devices are disabled or set to 0% power.`);
       return false;
     }
-    if (!Object.hasOwn(appliedById, player.id)) appliedById[player.id] = Number(value) === 0 ? 0 : Number(sent?.appliedValue ?? value);
+    if (!Object.hasOwn(appliedById, player.id)) appliedById[player.id] = Number(playerValue) === 0 ? 0 : Number(sent?.appliedValue ?? playerValue);
     return true;
   };
   const validTargets = (targets || []).filter(Boolean);
