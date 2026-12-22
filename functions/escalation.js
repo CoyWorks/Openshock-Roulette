@@ -1,7 +1,7 @@
 // Shared by the game page and the diagnostics simulator, so both always use the same odds.
 const ESCALATION_DEFAULTS = {
   escalationPerRound: 1,      // Points added to "up" fates each round.
-  escalationMax: 10,          // Most points an "up" fate can gain.
+  escalationMax: 10,          // Most points an "up" fate can gain. "up2" gets double.
   escalationDownPerRound: 3,  // Points removed from "down" fates each round.
   escalationMinWeight: 4      // "Down" fates never go below this, so they stay possible.
 };
@@ -17,6 +17,7 @@ function escalatedFateWeight(fate, game, round) {
   if (!weight || fate.enabled === false) return 0;
   if (!game?.escalationEnabled) return weight;
   if (fate.escalates === "up") return weight + escalationIncrease(game, round);
+  if (fate.escalates === "up2") return weight + 2 * escalationIncrease(game, round);
   if (fate.escalates !== "down") return weight;
   const perRound = Math.max(0, Number(game.escalationDownPerRound ?? ESCALATION_DEFAULTS.escalationDownPerRound) || 0);
   const minimum = Math.max(0, Number(game.escalationMinWeight ?? ESCALATION_DEFAULTS.escalationMinWeight) || 0);

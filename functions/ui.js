@@ -469,6 +469,7 @@ function renderFateSettings() {
         <option value="down"${f.escalates === "down" ? " selected" : ""}>Down</option>
         <option value="neutral"${f.escalates === "neutral" ? " selected" : ""}>Neutral</option>
         <option value="up"${f.escalates === "up" ? " selected" : ""}>Up</option>
+        <option value="up2"${f.escalates === "up2" ? " selected" : ""}>Up x2</option>
       </select>
     `;
     host.appendChild(row);

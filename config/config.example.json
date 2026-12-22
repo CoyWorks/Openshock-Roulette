@@ -63,7 +63,7 @@
         "max": 60,
         "weight": 16,
         "enabled": true,
-        "escalates": "up"
+        "escalates": "neutral"
       },
       {
         "key": "high",
@@ -72,7 +72,7 @@
         "max": 75,
         "weight": 8,
         "enabled": true,
-        "escalates": "up"
+        "escalates": "up2"
       },
       {
         "key": "brutal",

@@ -3,8 +3,8 @@ function restoreOriginalFateWheel(fateWheel) {
     { key: "vibe", name: "Vibe", min: 0, max: 0, weight: 32, enabled: true, escalates: "down" },
     { key: "warmup", name: "Warmup", min: 1, max: 15, weight: 32, enabled: true, escalates: "down" },
     { key: "low", name: "Low", min: 16, max: 35, weight: 24, enabled: true, escalates: "neutral" },
-    { key: "medium", name: "Medium", min: 36, max: 60, weight: 16, enabled: true, escalates: "up" },
-    { key: "high", name: "High", min: 61, max: 75, weight: 8, enabled: true, escalates: "up" },
+    { key: "medium", name: "Medium", min: 36, max: 60, weight: 16, enabled: true, escalates: "neutral" },
+    { key: "high", name: "High", min: 61, max: 75, weight: 8, enabled: true, escalates: "up2" },
     { key: "brutal", name: "Brutal", min: 76, max: 90, weight: 3, enabled: true, escalates: "up" },
     { key: "deathwish", name: "Deathwish", min: 91, max: 99, weight: 1, enabled: true, escalates: "up" }
   ];
