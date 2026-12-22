@@ -399,8 +399,8 @@ function applyEventEffects(card, roundState) {
     if (effect.type === "forceFate") roundState.forceFateKey = effect.fateKey || effect.fateId || effect.value;
     if (effect.type === "excludeLastTarget") lastSelectedTargets.forEach(s => roundState.excludeTargetIds.add(s.id));
     if (effect.type === "excludeLastShocked") lastShockedTargets.forEach(s => roundState.excludeTargetIds.add(s.id));
-    if (effect.type === "forcePreviousTarget" && lastSelectedTargets[0]) forceTargetFromShocker(roundState, lastSelectedTargets[0], "Previous target");
-    if (effect.type === "forceLastShockedTarget" && lastShockedTargets[0]) forceTargetFromShocker(roundState, lastShockedTargets[0], "Last shocked player");
+    if (effect.type === "forcePreviousTarget") forceTargetFromShocker(roundState, pickPlayerBySelector("lastSelected"), "Previous target");
+    if (effect.type === "forceLastShockedTarget") forceTargetFromShocker(roundState, pickPlayerBySelector("lastShocked"), "Last shocked player");
     if (effect.type === "forceLeastShockedTarget") forceTargetFromShocker(roundState, pickPlayerByStat("shocked", "least", roundState.excludeTargetIds), "Least shocked player");
     if (effect.type === "forceMostShockedTarget") forceTargetFromShocker(roundState, pickPlayerByStat("shocked", "most", roundState.excludeTargetIds), "Most shocked player");
     if (effect.type === "forceLeastSelectedTarget") forceTargetFromShocker(roundState, pickPlayerByStat("selected", "least", roundState.excludeTargetIds), "Least selected player");

@@ -16,6 +16,7 @@ let playerStats = {};
 let playerMultipliers = {};
 let sessionSaveEnabled = false;
 let hostSpinPaused = false;
+let roundInProgress = false;
 let hostCommandPollTimer = null;
 let sessionSaveTimer = null;
 let outputCancellationVersion = 0;
@@ -41,42 +42,23 @@ const eventResult = document.getElementById("eventResult");
 const eventContinueBtn = document.getElementById("eventContinueBtn");
 
 
-async function activateTargets(targets, value, roundState = null, outputRunToken = null, cancellationVersion = outputCancellationVersion) {
-  const appliedById = {};
-  for (const s of targets) {
-    assertRoundOutputActive(cancellationVersion);
-    const appliedValue = applyPlayerMultiplier(value, s.id);
-    appliedById[s.id] = appliedValue;
-    await sendControl(s, appliedValue, outputRunToken);
-  }
-
-  const doubleChance = roundState?.doubleHitChanceOverride !== null && roundState?.doubleHitChanceOverride !== undefined
-    ? Math.max(0, Math.min(100, Number(roundState.doubleHitChanceOverride)))
-    : getPercent("doubleHitChance");
-  if (value > 0 && rollPercent(doubleChance)) {
-    const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
-    log(`Hidden double-hit triggered. Second hit in ${secondDelay} ms.`);
-    await sleep(secondDelay);
-    assertRoundOutputActive(cancellationVersion);
-    for (const s of targets) await sendControl(s, appliedById[s.id] ?? applyPlayerMultiplier(value, s.id), outputRunToken);
-  }
-  const forcedDoubleIds = roundState?.forcedDoubleShockTargetIds || new Set();
-  const forcedTargets = (targets || []).filter(s => forcedDoubleIds.has(String(s.id)));
-  if (value > 0 && forcedTargets.length) {
-    const secondDelay = randInt(document.getElementById("doubleDelayMinMs").value, document.getElementById("doubleDelayMaxMs").value);
-    log(`Forced double-shock token triggered for ${forcedTargets.map(s => s.name).join(", ")}. Second hit in ${secondDelay} ms.`);
-    await sleep(secondDelay);
-    assertRoundOutputActive(cancellationVersion);
-    for (const s of forcedTargets) await sendControl(s, appliedById[s.id] ?? applyPlayerMultiplier(value, s.id), outputRunToken);
-    for (const s of forcedTargets) {
-      const mod = (roundState.pendingRoundModifiers || []).find(m => m.type === "forcedDoubleShockNextRound" && String(m.targetPlayerId) === String(s.id));
-      if (mod) markRoundModifierConsumed(roundState, mod, "forced double shock applied");
-    }
-  }
-  return appliedById;
+async function endRoundWithoutTargets(roundState) {
+  targetResult.textContent = "No active target";
+  fateResult.textContent = "No output sent.";
+  setMainResult("Target eliminated - round ended without output.", "safe");
+  log(`Round ${roundNumber}: ended without output because no active target remained.`);
+  lastSelectedTargets = [];
+  lastTargetPicked = null;
+  await consumeRoundModifiers(consumedRoundModifierIds(roundState));
+  saveSessionState("round ended - targets eliminated");
 }
 
 async function spinRound() {
+  // The button is only a hint. This flag is what prevents overlapping rounds.
+  if (roundInProgress) {
+    log("Spin ignored: a round is already running.");
+    return;
+  }
   if (hostSpinPaused) {
     log("Spin blocked: host pause is active.");
     setMainResult("Paused by host");
@@ -84,24 +66,28 @@ async function spinRound() {
   }
   collectFormToConfig();
 
-  spinBtn.disabled = true;
+  roundInProgress = true;
+  updateSpinButton();
   fateDeck = document.getElementById("noRepeatMode").value === "on" ? fateDeck : [];
   setMainResult("Checking for event card...");
   fateResult.textContent = "Waiting...";
   roundNumber++;
   const cancellationVersion = outputCancellationVersion;
+  let outputRunToken = null;
 
   try {
-    const outputRunToken = await beginOutputRun();
+    outputRunToken = await beginOutputRun();
     assertRoundOutputActive(cancellationVersion);
     let serverPendingRoundModifiers = [];
     try {
       const serverState = await getServerSessionState();
+      addServerEliminations(serverState);
       serverPendingRoundModifiers = Array.isArray(serverState.pendingRoundModifiers) ? serverState.pendingRoundModifiers : [];
     } catch (err) {
       log(`Pending modifier load skipped: ${err.message}`);
     }
     let roundState = await runPreRoundEvent(serverPendingRoundModifiers);
+    assertRoundOutputActive(cancellationVersion);
     roundState.pendingRoundModifiers = serverPendingRoundModifiers;
     applyPendingModifiersBeforeTarget(roundState);
     const targetSegments = buildTargetSegmentsForRound(roundState);
@@ -132,6 +118,7 @@ async function spinRound() {
       targetResult.textContent = "Spinning target...";
       setMainResult("Target spinning...");
       await sleep(config?.ui?.wheelSpinMs ?? 4200);
+      assertRoundOutputActive(cancellationVersion);
     }
 
     if (targetPicked.type === "virtual") {
@@ -225,6 +212,7 @@ async function spinRound() {
     fateResult.textContent = "Preparing fate...";
     log(`Round ${roundNumber}: ${targetResult.textContent}. Fate starts in ${pause} ms.`);
     await sleep(pause);
+    assertRoundOutputActive(cancellationVersion);
 
     const fateSegments = getFateConfigForRound(roundState).filter(f => f.weight > 0);
     drawCanvasWheel(fateWheel, fateSegments, "fate");
@@ -234,6 +222,7 @@ async function spinRound() {
     fateResult.textContent = "Spinning fate...";
     setMainResult("Calculating fate...");
     await sleep(config?.ui?.wheelSpinMs ?? 4200);
+    assertRoundOutputActive(cancellationVersion);
 
     let value = roundState.forceValue !== null && roundState.forceValue !== undefined
       ? roundState.forceValue
@@ -252,12 +241,19 @@ async function spinRound() {
     const hitDelay = randInt(document.getElementById("hitDelayMinMs").value, document.getElementById("hitDelayMaxMs").value);
     log(`Round ${roundNumber}: ${mainText}. Activation in ${hitDelay} ms.`);
     await sleep(hitDelay);
+    assertRoundOutputActive(cancellationVersion);
+
+    // Someone may have been eliminated while the wheels were spinning.
+    targets = withoutEliminatedTargets(targets);
+    if (!targets.length) return await endRoundWithoutTargets(roundState);
 
     const appliedById = roundState.suppressNormalActivation
       ? Object.fromEntries((targets || []).filter(Boolean).map(target => [target.id, value]))
       : await activateTargets(targets, value, roundState, outputRunToken, cancellationVersion);
     if (roundState.suppressNormalActivation) log(`Round ${roundNumber}: Normal physical output suppressed by event ${roundState.card?.title || roundState.card?.id || "card"}.`);
     assertRoundOutputActive(cancellationVersion);
+    targets = targets.filter(target => Object.hasOwn(appliedById, target.id));
+    if (!targets.length) return await endRoundWithoutTargets(roundState);
     await runDeviceAwareEventEffects(roundState, targets, value, outputRunToken);
     recordRoundTargets(targets, { value, valueByTargetId: appliedById, wasAll: targetPicked.type === "all" });
     if (value > 0) {
@@ -282,7 +278,9 @@ async function spinRound() {
     log(err.message);
     hideEventOverlay();
   } finally {
-    spinBtn.disabled = false;
+    await endOutputRun(outputRunToken);
+    roundInProgress = false;
+    updateSpinButton();
   }
 }
 
@@ -293,11 +291,8 @@ function eliminateOne() {
     return;
   }
   const picked = active[Math.floor(Math.random() * active.length)];
-  eliminated.add(picked.id);
-  renderPlayers();
-  redrawAllWheels();
+  setPlayerEliminated(picked, true, "random elimination");
   log(`Eliminated 1: ${picked.name}`);
-  saveSessionState("random elimination");
 }
 
 async function resetGame(writeLog=true, { save = true, resetServer = false } = {}) {
@@ -391,9 +386,7 @@ document.addEventListener("keydown", (event) => {
   if (event.code === spinKey) {
     event.preventDefault();
 
-    if (!spinBtn.disabled) {
-      spinRound();
-    }
+    if (canStartRound()) spinRound();
   }
 });
 

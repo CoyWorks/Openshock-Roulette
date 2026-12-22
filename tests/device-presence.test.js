@@ -105,6 +105,64 @@ test('active template never sends another step or stop to a reused index', async
   assert.equal(r.sent.length, 1, 'old template must not stop or activate the replacement');
 });
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const stops = r => r.sent.filter(message => message.StopDeviceCmd).length;
+function startLongRun(r) {
+  assert.equal(r.ctx.startGameToyRun(r.toy, { rolledValue: 30, mode: 'normal', shockDurationMs: 100, durationMsOverride: 5000 }).started, true);
+}
+
+test('changing, disabling or removing a Toy during a run stops it', async () => {
+  const changes = {
+    multiplier: r => { r.toy.intensityMultiplier = 10; },
+    template: r => { r.toy.preferredTemplate = 'soft-wave'; },
+    roles: r => { r.cache.profiles['Toy A'].featureRoles = { motor: 'ignore' }; },
+    'device disabled': r => { r.toy.enabled = false; },
+    'player disabled': r => { r.player.enabled = false; },
+    unassigned: r => { r.player.devices = [r.shock]; }
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const r = runtime();
+    startLongRun(r);
+    change(r);
+    r.ctx.syncDevicePresence();
+    await wait(400);
+    assert.equal(stops(r), 1, name);
+    assert.ok(r.sent.at(-1).StopDeviceCmd, `${name}: the stop must be the last command`);
+  }
+});
+
+test('an old run does not stop a newer run or a new connection', async () => {
+  const newer = runtime();
+  startLongRun(newer);
+  newer.toy.intensityMultiplier = 10;
+  newer.ctx.syncDevicePresence();
+  startLongRun(newer);
+  await wait(400);
+  assert.equal(stops(newer), 0);
+  newer.ctx.cancelGameToyRun('Toy A');
+
+  const reconnected = runtime();
+  startLongRun(reconnected);
+  reconnected.setDevices([]);
+  reconnected.setDevices([{ ...reconnected.raw, OSRGeneration: 2 }]);
+  await wait(400);
+  assert.equal(stops(reconnected), 0);
+});
+
+test('a failed stop is visible in the device status', async () => {
+  const r = runtime();
+  const send = r.ctx.intifaceService.sendRaw;
+  r.ctx.intifaceService.sendRaw = async message => { if (message.StopDeviceCmd) throw new Error('StopDeviceCmd timed out'); return send(message); };
+  startLongRun(r);
+  r.toy.enabled = false;
+  r.ctx.syncDevicePresence();
+  await wait(400);
+  const last = r.ctx.lastOutputDeviceAttempt('intiface', 'Toy A');
+  assert.equal(last.mode, 'stop');
+  assert.equal(last.success, false);
+  assert.match(last.error, /may still be running/);
+});
+
 test('Stop All invalidates queued runs and in-flight setup lookups', async () => {
   const r = runtime();
   const token = r.ctx.beginOutputRun();
@@ -149,4 +207,67 @@ test('Intiface device lists preserve healthy generations; remove/add and index r
   const beforeStop = service.devices.get(7).OSRGeneration;
   r.ctx.cancelPendingOutputRuns();
   assert.notEqual(service.devices.get(7).OSRGeneration, beforeStop, 'Stop All also invalidates delayed browser preview packets');
+});
+
+test('replacing an unfinished round stops its Toy before the new round starts', async () => {
+  const r = runtime();
+  const first = await r.ctx.beginGameRound();
+  assert.equal(r.ctx.startGameToyRun(r.toy, { rolledValue: 30, mode: 'normal', durationMsOverride: 5000, outputRunToken: first.outputRunToken }).started, true);
+  const second = await r.ctx.beginGameRound();
+  assert.equal(second.replacedRound, true);
+  assert.ok(r.sent.some(message => message.StopAllDevices), 'the stop was sent before the new token was returned');
+  const count = r.sent.length;
+  await wait(400);
+  assert.equal(r.sent.slice(count).some(message => !message.StopDeviceCmd), false, 'the old pattern sends no more steps');
+});
+
+test('a sequence that already started finishes after its round, but not after Stop All', async () => {
+  for (const [cancel, expected] of [[false, 2], [true, 1]]) {
+    const r = runtime();
+    const activated = [];
+    r.ctx.activateEventPlayer = async (player, options) => { r.ctx.assertOutputRunActive(options.outputRunToken); activated.push(player.id); };
+    const { outputRunToken } = await r.ctx.beginGameRound();
+    const effects = [{ type: 'sequencePlayers', provider: 'toy', count: 2, delayMs: 250, allowRepeat: true }];
+    await r.ctx.runEventDeviceEffects({ effects, rolledValue: 30, outputRunToken });
+    r.ctx.endGameRound(outputRunToken);
+    if (cancel) r.ctx.cancelPendingOutputRuns();
+    await wait(500);
+    assert.equal(activated.length, expected);
+  }
+});
+
+test('a new round cancels and stops a sequence that is still running from the previous round', async () => {
+  const r = runtime();
+  const activated = [];
+  r.ctx.activateEventPlayer = async (player, options) => { r.ctx.assertOutputRunActive(options.outputRunToken); activated.push(player.id); };
+  const effects = [{ type: 'sequencePlayers', provider: 'toy', count: 3, delayMs: 250, allowRepeat: true }];
+  const startSequence = async () => {
+    const { outputRunToken } = await r.ctx.beginGameRound();
+    await r.ctx.runEventDeviceEffects({ effects, rolledValue: 30, outputRunToken });
+    r.ctx.endGameRound(outputRunToken);
+  };
+
+  await startSequence();
+  assert.equal(activated.length, 1);
+  assert.equal((await r.ctx.beginGameRound()).replacedRound, true);
+  assert.ok(r.sent.some(message => message.StopAllDevices), 'Toys were stopped before the new round began');
+  assert.ok(r.sent.some(message => message.shocks?.[0].type === 'Stop'), 'Shock devices were stopped as well');
+  await wait(700);
+  assert.equal(activated.length, 1, 'the old sequence sends nothing during the new round');
+  r.ctx.cancelPendingOutputRuns();
+
+  await startSequence();
+  r.ctx.requestOpenShock = async () => { throw new Error('offline'); };
+  await assert.rejects(r.ctx.beginGameRound(), /not every device confirmed the stop/);
+});
+
+test('a new round does not send a stop when the previous sequence has finished', async () => {
+  const r = runtime();
+  r.ctx.activateEventPlayer = async () => ({});
+  const { outputRunToken } = await r.ctx.beginGameRound();
+  await r.ctx.runEventDeviceEffects({ effects: [{ type: 'sequencePlayers', provider: 'toy', count: 2, delayMs: 250, allowRepeat: true }], rolledValue: 30, outputRunToken });
+  r.ctx.endGameRound(outputRunToken);
+  await wait(400);
+  assert.equal((await r.ctx.beginGameRound()).replacedRound, false);
+  assert.equal(r.sent.length, 0);
 });

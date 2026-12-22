@@ -39,6 +39,10 @@ function scaleEventDevice(device, powerMultiplier = 1) {
 
 async function activateEventPlayer(player, { provider = "any", rolledValue = 0, mode = null, shockDurationMs = null, powerMultiplier = 1, durationMultiplier = 1, templateOverride = null, outputRunToken = null } = {}) {
   assertOutputRunActive(outputRunToken);
+  // Sequences run for a while, so a player can be eliminated after the list was made.
+  if (typeof isPlayerEliminated === 'function' && isPlayerEliminated(player.id)) {
+    return { playerId: player.id, playerName: player.name, provider: normalizeEventProvider(provider), openshock: { ok: false, skipped: true, devices: [] }, intiface: [], ok: false, skipped: true, eliminated: true, reason: 'Player is eliminated' };
+  }
   if (typeof syncDevicePresence === 'function') syncDevicePresence();
   const normalizedProvider = normalizeEventProvider(provider);
   const s = safety();
@@ -52,7 +56,8 @@ async function activateEventPlayer(player, { provider = "any", rolledValue = 0, 
   const openshock = await activateOpenShockDevices(player, shockDevices, { rolledValue: selectedValue, mode: outcomeMode, shockDurationMs: Math.round(baseDuration * Math.max(0.1, Number(durationMultiplier) || 1)), exclusive: true, outputRunToken });
   assertOutputRunActive(outputRunToken);
   const cfg = gameIntifaceConfig();
-  const intiface = toyDevices.map(device => {
+  const toysAllowed = typeof isPlayerEliminated !== 'function' || !isPlayerEliminated(player.id);
+  const intiface = (toysAllowed ? toyDevices : []).map(device => {
     const normalDuration = gameToyDurationMs(baseDuration, outcomeMode, device);
     const durationMs = clampInt(Math.round(normalDuration * Math.max(0.1, Number(durationMultiplier) || 1)), cfg.minDurationMs, Math.max(cfg.minDurationMs, cfg.maxDurationMs));
     return {

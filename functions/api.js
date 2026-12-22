@@ -181,7 +181,17 @@ async function beginOutputRun() {
   const res = await fetch("/api/output-run", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Could not start output run");
+  if (data.replacedRound) log("The previous round or event sequence was still running. It was cancelled and its output stopped.");
   return data.outputRunToken;
+}
+
+async function endOutputRun(outputRunToken) {
+  if (!outputRunToken) return;
+  try {
+    await fetch("/api/output-run/end", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outputRunToken }) });
+  } catch (err) {
+    log(`Could not close the round on the server: ${err.message}`);
+  }
 }
 
 async function sendControl(shocker, selectedValue, outputRunToken = null) {
@@ -194,6 +204,21 @@ async function sendControl(shocker, selectedValue, outputRunToken = null) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || JSON.stringify(data));
   return data.sent;
+}
+
+async function savePlayerElimination(player, value) {
+  try {
+    const res = await fetch("/api/player-elimination", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId: player.id, eliminated: value })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not save elimination");
+    if (data.stopFailed) log(`${player.name} is eliminated, but not every device confirmed the stop. Use STOP ALL if output continues.`);
+  } catch (err) {
+    log(`Server elimination update failed for ${player.name}: ${err.message}${value ? ". Use STOP ALL if output continues." : ""}`);
+  }
 }
 
 async function stopAll() {

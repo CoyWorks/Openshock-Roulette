@@ -472,6 +472,7 @@ var server = http.createServer(async (req, res) => {
       const targetPlayerId = String(body.targetPlayerId || "");
       if (!targetPlayerId) return sendJson(res, 400, { error: "Pick a target player" });
       const state = readSessionState();
+      if (isPlayerEliminated(targetPlayerId, state)) return sendJson(res, 400, { error: "That player is eliminated" });
       const modifier = queueRoundModifier(state, { type: "guaranteedPickNextRound", source: "host", targetPlayerId, tokenType: "guarantee" });
       writeSessionState(state);
       return sendJson(res, 200, { ok: true, modifier });
@@ -647,14 +648,25 @@ var server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/event-effects/run" && req.method === "POST") {
       if (CONFIG.server?.adminLocalhostOnly !== false && !isLocalRequest(req)) return sendJson(res, 403, { error: "Admin endpoint is localhost only" });
-      try { return sendJson(res, 200, await runEventDeviceEffects(await readBody(req))); }
+      try {
+        const body = await readBody(req);
+        assertGameRoundOpen(body.outputRunToken);
+        return sendJson(res, 200, await runEventDeviceEffects(body));
+      }
       catch (err) { return sendJson(res, 400, { error: err.message }); }
     }
 
     if (url.pathname === "/api/output-run" && req.method === "POST") {
       if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Output runs can only be started on the game computer" });
       await getConfiguredPlayers(null, { includeDisabled: true });
-      return sendJson(res, 200, { outputRunToken: beginOutputRun() });
+      try { return sendJson(res, 200, await beginGameRound()); }
+      catch (err) { return sendJson(res, 503, { error: err.message }); }
+    }
+
+    if (url.pathname === "/api/output-run/end" && req.method === "POST") {
+      if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Output runs can only be ended on the game computer" });
+      endGameRound((await readBody(req)).outputRunToken);
+      return sendJson(res, 200, { ended: true });
     }
 
     if (url.pathname === "/api/event-effects/cancel" && req.method === "POST") {
@@ -690,6 +702,8 @@ var server = http.createServer(async (req, res) => {
       const current = readSessionState();
       incoming.playerStats = mergePlayerStatsForSessionSave(incoming.playerStats, current.playerStats);
       incoming.setupCompleted = typeof incoming.setupCompleted === "boolean" ? incoming.setupCompleted : current.setupCompleted === true;
+      // Only /api/player-elimination and a session reset change this, so an old snapshot cannot undo an opt-out.
+      incoming.eliminatedIds = current.eliminatedIds || [];
       incoming.objectiveAssignments = current.objectiveAssignments || {};
       incoming.playerPoints = current.playerPoints || {};
       incoming.playerTokens = current.playerTokens || {};
@@ -726,6 +740,12 @@ var server = http.createServer(async (req, res) => {
       writeSessionState(state);
       const saved = readSessionState().playerMultipliers || state.playerMultipliers;
       return sendJson(res, 200, { ok: true, playerMultipliers: saved });
+    }
+
+    if (url.pathname === "/api/player-elimination" && req.method === "POST") {
+      if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Admin endpoint is localhost only" });
+      try { return sendJson(res, 200, await setPlayerElimination(await readBody(req))); }
+      catch (err) { return sendJson(res, /Unknown player/.test(err.message) ? 404 : 400, { error: err.message }); }
     }
 
     if (url.pathname === "/api/session/reset" && req.method === "POST") {

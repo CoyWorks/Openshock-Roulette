@@ -24,9 +24,10 @@ async function resolvePublicObjectiveHostAction(req, res, body) {
   const publicAction = String(body.actionType || body.type || "");
   if (!objectiveId) return sendJson(res, 400, { error: "Missing public objective id" });
 
-  const state = readSessionState();
   const { shockers } = await getShockers();
-  const players = await publicPlayers(shockers, state);
+  const players = await publicPlayers(shockers);
+  // No await between read and write: other requests may change the session in the meantime.
+  const state = readSessionState();
   let result = null;
 
   if (publicAction === "completePublicObjective") {

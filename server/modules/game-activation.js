@@ -41,6 +41,33 @@ function beginOutputRun() {
   return outputRunGeneration;
 }
 
+var activeGameRoundToken = null;
+
+// One round at a time. A reloaded page can leave a round unfinished, and an event sequence can still
+// be running after its round ended. Cancel both and stop their output before a new round may begin.
+async function beginGameRound() {
+  const sequenceRunning = typeof activeEventEffectRuns !== "undefined" && activeEventEffectRuns.size > 0;
+  const replacedRound = activeGameRoundToken !== null || sequenceRunning;
+  if (replacedRound) {
+    const stopped = await stopAllGameOutputs([]);
+    if (!stopped.ok) throw new Error("The previous round was cancelled, but not every device confirmed the stop. Check the devices before starting a new round");
+  }
+  activeGameRoundToken = beginOutputRun();
+  return { outputRunToken: activeGameRoundToken, replacedRound };
+}
+
+function endGameRound(token) {
+  if (token && token === activeGameRoundToken) activeGameRoundToken = null;
+}
+
+// For new requests from the game page. A sequence that already started may continue after its round
+// until the next round begins, so its later steps only use assertOutputRunActive().
+function assertGameRoundOpen(token) {
+  if (token !== null && token !== undefined && token !== activeGameRoundToken) {
+    throw new Error("Output refused: this round has ended or was cancelled");
+  }
+}
+
 function assertOutputRunActive(token) {
   const generation = typeof presenceRunTokens !== 'undefined' ? presenceRunTokens.get(token)?.generation : Number(token);
   if (token !== null && token !== undefined && generation !== outputRunGeneration) {
@@ -50,6 +77,7 @@ function assertOutputRunActive(token) {
 
 function cancelPendingOutputRuns() {
   outputRunGeneration += 1;
+  activeGameRoundToken = null;
   if (typeof presenceRunTokens !== 'undefined') presenceRunTokens.clear();
   if (typeof intifaceService !== 'undefined' && intifaceService.devices) {
     for (const device of intifaceService.devices.values()) device.OSRGeneration = intifaceService.nextDeviceGeneration++;
@@ -225,16 +253,27 @@ async function executeGameToyRun(run) {
     recordOutputDeviceAttempt('intiface', cacheKey, { mode: 'template', success: false, error: err.message });
     console.warn(`[Intiface] Gameplay template failed for ${cacheKey}: ${err.message}`);
   } finally {
-    // Never send an old run's Stop to a new connection or a reused DeviceIndex.
-    if (typeof presence !== 'undefined' && !presence.allowed('intiface', cacheKey, run.presenceSnapshot)) return;
+    // A Toy holds its last value, so always stop it, also when the run ended because its settings
+    // changed. Skip this only for a new connection, a reused DeviceIndex or a newer run.
     const current = activeGameToyRuns.get(cacheKey);
-    if (current?.id === run.id) {
-      activeGameToyRuns.delete(cacheKey);
-      await stopGameToyDevice(rawDevice);
-    } else if (!current) {
-      await stopGameToyDevice(rawDevice);
+    if (current?.id === run.id) activeGameToyRuns.delete(cacheKey);
+    if ((!current || current.id === run.id) && isSameToyConnection(run)) {
+      try {
+        await stopGameToyDevice(rawDevice);
+      } catch (err) {
+        recordOutputDeviceAttempt('intiface', cacheKey, { mode: 'stop', success: false, error: `Stop failed, Toy may still be running: ${err.message}` });
+        console.warn(`[Intiface] Could not stop ${cacheKey} after its run: ${err.message}`);
+      }
     }
   }
+}
+
+// Presence generations also change with settings; the index, identity and OSRGeneration do not.
+function isSameToyConnection(run) {
+  const runtime = intifaceService.snapshot();
+  if (!runtime?.ready) return false;
+  const live = (runtime.devices || []).find(item => Number(item.DeviceIndex) === Number(run.rawDevice.DeviceIndex));
+  return Boolean(live) && stableIntifaceDeviceKey(live) === run.cacheKey && live.OSRGeneration === run.connectionGeneration;
 }
 
 function startGameToyRun(device, { rolledValue, mode, shockDurationMs, requireGameIntegration = true, durationMsOverride = null, maxPowerPercentOverride = null, templateOverride = null, outputRunToken = null }) {
@@ -260,7 +299,7 @@ function startGameToyRun(device, { rolledValue, mode, shockDurationMs, requireGa
   if (maxPower <= 0) return { ok: true, skipped: true, reason: "Device multiplier is 0%", maxPowerPercent: 0, durationMs };
   cancelGameToyRun(device.id);
   const run = {
-    id: nextGameToyRunId++, cacheKey: device.id, rawDevice, template, features, maxPower, durationMs, cancelled: false
+    id: nextGameToyRunId++, cacheKey: device.id, rawDevice, connectionGeneration: rawDevice.OSRGeneration, template, features, maxPower, durationMs, cancelled: false
   };
   run.presenceSnapshot = typeof presence !== 'undefined' ? presence.snapshot() : null;
   activeGameToyRuns.set(device.id, run);
@@ -447,6 +486,31 @@ async function stopSetupDevice({ provider, deviceId } = {}) {
   }
 }
 
+function isPlayerEliminated(playerId, state = readSessionState()) {
+  return (state?.eliminatedIds || []).map(String).includes(String(playerId));
+}
+
+// Saves an opt-out immediately and stops whatever is still running for that player.
+async function setPlayerElimination({ playerId, eliminated } = {}) {
+  const id = String(playerId || "");
+  if (typeof eliminated !== "boolean") throw new Error("eliminated must be true or false");
+  if (!findConfiguredPlayerByIdSync(id)) throw new Error("Unknown player id");
+  const state = readSessionState();
+  const ids = new Set((state.eliminatedIds || []).map(String));
+  if (eliminated) ids.add(id);
+  else ids.delete(id);
+  state.eliminatedIds = Array.from(ids);
+  writeSessionState(state);
+  if (!eliminated) return { ok: true, playerId: id, eliminated };
+
+  const player = await resolveConfiguredPlayer(id);
+  const stopped = player ? await stopGamePlayerOutputs(player) : null;
+  const stopFailed = !stopped
+    || (stopped.openshock.ok !== true && stopped.openshock.skipped !== true)
+    || stopped.intiface.some(item => item.ok !== true && item.skipped !== true);
+  return { ok: true, playerId: id, eliminated, stopFailed };
+}
+
 async function controlHostDevice({ playerId, provider, deviceId, mode = null, intensity = 0, durationMs = null } = {}) {
   const outputRunToken = beginOutputRun();
   const normalizedProvider = String(provider || "").toLowerCase();
@@ -465,6 +529,7 @@ async function controlHostDevice({ playerId, provider, deviceId, mode = null, in
     recordOutputDeviceAttempt(normalizedProvider, id, { source: "host", mode: "stop", requestedValue: 0, appliedValue: 0, durationMs: 0, success: stopped.ok !== false, error: stopped.error || stopped.reason });
     return stopped;
   }
+  if (isPlayerEliminated(found.player.id)) throw new Error("Player is eliminated");
   if (found.device.enabled === false) throw new Error("Device is disabled");
   if (typeof presenceDeviceAllowed === 'function' && !presenceDeviceAllowed(found.device, outputRunToken)) throw new Error('Device is offline, blocked or connection changed');
   if (found.device.online === false) throw new Error("Device is offline");
@@ -490,14 +555,21 @@ async function controlHostDevice({ playerId, provider, deviceId, mode = null, in
   return { playerId: found.player.id, playerName: found.player.name, deviceId: id, deviceName: found.device.name, ...result };
 }
 
+function skipEliminatedToy() {
+  return { ok: false, skipped: true, reason: "Player is eliminated" };
+}
+
 async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shockDurationMs = null, exclusive = true, outputRunToken = null } = {}) {
-  if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
-  assertOutputRunActive(outputRunToken);
+  const requestedMode = String(mode || "").toLowerCase();
+  // Stop must always work, also with a token from an old or cancelled round.
+  if (requestedMode !== "stop") {
+    if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
+    assertOutputRunActive(outputRunToken);
+  }
   const id = String(playerId || "");
   if (!id) throw new Error("Missing player id");
   const player = await resolveConfiguredPlayer(id);
   if (!player) throw new Error("Unknown player or device id");
-  const requestedMode = String(mode || "").toLowerCase();
   if (requestedMode === "stop") {
     const providers = await stopGamePlayerOutputs(player);
     return {
@@ -510,6 +582,9 @@ async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shoc
       ok: Boolean(providers.openshock.ok || providers.intiface.some(item => item.ok))
     };
   }
+  if (isPlayerEliminated(player.id)) {
+    return { playerId: player.id, playerName: player.name, mode: requestedMode || "normal", selectedValue: 0, appliedValue: 0, providers: {}, ok: false, skipped: true, eliminated: true, reason: "Player is eliminated" };
+  }
   const s = safety();
   const selectedValue = clampInt(rolledValue, 0, s.serverMaxShockIntensity ?? 99);
   const outcomeMode = requestedMode === "vibe" || selectedValue === 0 ? "vibe" : "normal";
@@ -520,7 +595,9 @@ async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shoc
 
   const openshock = await activateOpenShockDevices(player, shockDevices, { rolledValue: selectedValue, mode: outcomeMode, shockDurationMs: duration, exclusive, outputRunToken });
   assertOutputRunActive(outputRunToken);
-  const intiface = toyDevices.map(device => ({ ...startGameToyRun(device, { rolledValue: selectedValue, mode: outcomeMode, shockDurationMs: duration, outputRunToken }), provider: "intiface", deviceId: device.id, deviceName: device.name }));
+  // The OpenShock request takes time, so the player may have been eliminated in the meantime.
+  const toysAllowed = !toyDevices.length || !isPlayerEliminated(player.id);
+  const intiface = toyDevices.map(device => ({ ...(toysAllowed ? startGameToyRun : skipEliminatedToy)(device, { rolledValue: selectedValue, mode: outcomeMode, shockDurationMs: duration, outputRunToken }), provider: "intiface", deviceId: device.id, deviceName: device.name }));
   for (const device of shockDevices) {
     const applied = (openshock.devices || []).find(item => String(item.id) === String(device.id));
     recordOutputDeviceAttempt("openshock", device.id, {
@@ -560,6 +637,7 @@ handleControl = async function handleUnifiedGameControl(req, res) {
   const id = String(body.playerId || body.id || "");
   if (!id) return sendJson(res, 400, { error: "Missing player id" });
   try {
+    if (String(body.mode || "").toLowerCase() !== "stop") assertGameRoundOpen(body.outputRunToken);
     const result = await activateGamePlayer({
       playerId: id,
       rolledValue: body.selectedValue ?? body.rolledValue ?? 0,

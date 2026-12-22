@@ -32,3 +32,8 @@ assert.equal(safety.maxDurationMs, 30000);
 assert.equal(safety.defaultDurationMs, 30000);
 
 console.log("Request access and output safety regression test passed.");
+
+// The main screen and everything it uses is only available on the game computer.
+for (const route of ["/", "/app.js", "/api/session", "/api/control", "/api/output-run", "/api/output-run/end", "/api/player-elimination"]) {
+  assert.equal(requestAccessError(request(route), new URL(`http://192.168.1.10:3000${route}`), false).status, 403, route);
+}
