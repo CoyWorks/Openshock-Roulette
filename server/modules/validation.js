@@ -24,6 +24,17 @@ function validateEventCards(data) {
   return data;
 }
 
+// A config without escalationMax is older than the current escalation. Only replace values that are
+// still the old defaults, so choices made by the host stay as they are.
+function updateOldEscalationDefaults(config) {
+  if (config.game.escalationMax !== undefined || config.game.escalationPerRound === undefined) return;
+  if (Number(config.game.escalationPerRound) === 2) config.game.escalationPerRound = ESCALATION_DEFAULTS.escalationPerRound;
+  for (const [key, escalates] of [["medium", "neutral"], ["high", "up2"]]) {
+    const fate = config.fateWheel.find(item => item?.key === key);
+    if (fate?.escalates === "up") fate.escalates = escalates;
+  }
+}
+
 function validateConfig(config) {
   if (!config || typeof config !== "object") throw new Error("Config must be an object");
   config.safety = normalizeSafety(config.safety);
@@ -134,6 +145,12 @@ function validateConfig(config) {
   config.economy.tokenCosts.immunity = clampInt(config.economy.tokenCosts.immunity ?? config.economy.immunityTokenCost ?? 10, 0, 999);
   config.economy.tokenCosts.doubleShock = clampInt(config.economy.tokenCosts.doubleShock ?? config.economy.doubleShockTokenCost ?? 10, 0, 999);
 
+  config.game = config.game || {};
+  updateOldEscalationDefaults(config);
+  for (const [name, max] of [["escalationPerRound", 20], ["escalationMax", 200], ["escalationDownPerRound", 50], ["escalationMinWeight", 100]]) {
+    config.game[name] = clampInt(config.game[name] ?? ESCALATION_DEFAULTS[name], 0, max);
+  }
+
   const maxShock = config.safety.serverMaxShockIntensity;
 
   config.fateWheel.forEach((f, i) => {
@@ -143,7 +160,7 @@ function validateConfig(config) {
     if (f.max < f.min) [f.min, f.max] = [f.max, f.min];
     f.weight = clampInt(f.weight, 0, 1000);
     f.enabled = Boolean(f.enabled ?? true);
-    if (!["down", "neutral", "up"].includes(f.escalates)) f.escalates = "neutral";
+    if (!["down", "neutral", "up", "up2"].includes(f.escalates)) f.escalates = "neutral";
   });
 
   return config;

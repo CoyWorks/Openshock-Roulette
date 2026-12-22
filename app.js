@@ -380,7 +380,7 @@ async function resetGame(writeLog=true, { save = true, resetServer = false } = {
   "pauseMinMs","pauseMaxMs","hitDelayMinMs","hitDelayMaxMs",
   "doubleDelayMinMs","doubleDelayMaxMs","duration","noRepeatMode",
   "intifaceGameEnabled","toyDurationMultiplier","toyVibeDurationMultiplier",
-  "escalationEnabled","escalationPerRound",
+  "escalationEnabled","escalationPerRound","escalationMax","escalationDownPerRound","escalationMinWeight",
   "eventCardsEnabled","eventCardChance","eventCardDisplayMs",
   "playerPagesEnabled","playerAutoRefreshMs",
   "hostPageEnabled",

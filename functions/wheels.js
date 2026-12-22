@@ -17,19 +17,15 @@ function getFateConfig(escalated=true) {
     return { ...f, min, max, weight, baseWeight: Math.max(0, Math.round(Number.isFinite(Number(document.getElementById(`${f.key}_weight`)?.value)) ? Number(document.getElementById(`${f.key}_weight`)?.value) : f.weight)), enabled, escalates };
   });
 
-  if (!escalated || document.getElementById("escalationEnabled")?.value !== "on") return cfg;
+  if (!escalated) return cfg;
+  const settings = getEscalationSettings();
+  return cfg.map(f => ({ ...f, weight: escalatedFateWeight(f, settings, roundNumber) }));
+}
 
-  const perRound = Math.max(0, Number(document.getElementById("escalationPerRound")?.value || 0));
-  const shift = roundNumber * perRound;
-
-  cfg = cfg.map(f => {
-    let weight = f.weight;
-    if (f.escalates === "down") weight = Math.max(0, weight - shift);
-    if (f.escalates === "up") weight = weight + shift;
-    return { ...f, weight };
-  });
-
-  return cfg;
+function getEscalationSettings() {
+  const settings = { escalationEnabled: document.getElementById("escalationEnabled")?.value === "on" };
+  for (const name of Object.keys(ESCALATION_DEFAULTS)) settings[name] = num(name, ESCALATION_DEFAULTS[name]);
+  return settings;
 }
 
 function buildTargetSegments() {

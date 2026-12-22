@@ -52,7 +52,7 @@ function applyConfigToForm() {
 
   document.getElementById("noRepeatMode").value = config.game?.noRepeatFate ? "on" : "off";
   document.getElementById("escalationEnabled").value = config.game?.escalationEnabled ? "on" : "off";
-  document.getElementById("escalationPerRound").value = config.game?.escalationPerRound ?? 2;
+  for (const [name, fallback] of Object.entries(ESCALATION_DEFAULTS)) document.getElementById(name).value = config.game?.[name] ?? fallback;
   const effectiveEventCards = {
     enabled: config.eventCards?.enabled ?? eventCardsConfig?.enabled ?? false,
     chancePercent: config.eventCards?.chancePercent ?? eventCardsConfig?.chancePercent ?? 18,
@@ -315,8 +315,7 @@ function collectFormToConfig() {
   config.intiface.game.vibeDurationMultiplier = Math.max(0.1, Math.min(20, Number(document.getElementById("toyVibeDurationMultiplier").value || 6)));
 
   config.game.noRepeatFate = document.getElementById("noRepeatMode").value === "on";
-  config.game.escalationEnabled = document.getElementById("escalationEnabled").value === "on";
-  config.game.escalationPerRound = num("escalationPerRound", 2);
+  Object.assign(config.game, getEscalationSettings());
   config.eventCards.enabled = document.getElementById("eventCardsEnabled").value === "on";
   config.eventCards.chancePercent = Math.max(0, Math.min(100, num("eventCardChance", 18)));
   config.eventCards.displayDurationMs = Math.max(0, numberWithDefault(document.getElementById("eventCardDisplayMs")?.value, config.eventCards.displayDurationMs ?? 4000));
@@ -400,8 +399,7 @@ function collectPreviewOnly() {
     clone.game.doubleHitDelayMinMs = num("doubleDelayMinMs", clone.game.doubleHitDelayMinMs);
     clone.game.doubleHitDelayMaxMs = num("doubleDelayMaxMs", clone.game.doubleHitDelayMaxMs);
     clone.game.noRepeatFate = document.getElementById("noRepeatMode").value === "on";
-    clone.game.escalationEnabled = document.getElementById("escalationEnabled").value === "on";
-    clone.game.escalationPerRound = num("escalationPerRound", clone.game.escalationPerRound);
+    Object.assign(clone.game, getEscalationSettings());
     clone.eventCards = clone.eventCards || {};
     clone.eventCards.enabled = document.getElementById("eventCardsEnabled").value === "on";
     clone.eventCards.chancePercent = Math.max(0, Math.min(100, num("eventCardChance", clone.eventCards.chancePercent ?? 18)));
@@ -471,6 +469,7 @@ function renderFateSettings() {
         <option value="down"${f.escalates === "down" ? " selected" : ""}>Down</option>
         <option value="neutral"${f.escalates === "neutral" ? " selected" : ""}>Neutral</option>
         <option value="up"${f.escalates === "up" ? " selected" : ""}>Up</option>
+        <option value="up2"${f.escalates === "up2" ? " selected" : ""}>Up x2</option>
       </select>
     `;
     host.appendChild(row);

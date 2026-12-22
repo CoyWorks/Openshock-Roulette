@@ -284,8 +284,8 @@ function applySessionSnapshot(state) {
 }
 
 function updateStats() {
-  const perRound = Math.max(0, Number(document.getElementById("escalationPerRound")?.value || 0));
-  const escalation = document.getElementById("escalationEnabled")?.value === "on" ? roundNumber * perRound : 0;
+  const settings = getEscalationSettings();
+  const escalation = settings.escalationEnabled ? escalationIncrease(settings, roundNumber) : 0;
   document.getElementById("roundStat").textContent = `Round ${roundNumber}`;
   document.getElementById("escalationStat").textContent = `Escalation +${escalation}`;
   document.getElementById("activeStat").textContent = `Active ${activeShockers().length}`;

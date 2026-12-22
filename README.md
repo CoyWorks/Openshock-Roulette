@@ -366,6 +366,26 @@ Because every good party game eventually asks the question:
 
 ---
 
+## Escalation
+
+Every round, the fate wheel becomes a bit more dangerous. Each fate has a weight in points, and escalation changes those points:
+
+- Fates set to **Up** (Brutal, Deathwish) gain 1 point per round, with a maximum of 10 extra points.
+- Fates set to **Up x2** (High) gain double: 2 points per round, with a maximum of 20.
+- Fates set to **Down** (Vibe, Warmup) lose 3 points per round, but keep at least 4 points.
+- Fates set to **Neutral** (Low, Medium) do not change.
+- A fate that is switched off or has weight 0 stays off.
+
+| Round | Vibe + Warmup | Low + Medium | High | Brutal + Deathwish |
+| --- | --- | --- | --- | --- |
+| 1 | 51% | 35% | 9% | 5% |
+| 5 | 32% | 38% | 17% | 13% |
+| 10 and later | 8% | 40% | 28% | 24% |
+
+These are the default odds without event cards or tokens. All four numbers can be changed on the main screen. Diagnostics shows the odds for the current round.
+
+---
+
 ## Event Cards
 
 Event cards can trigger between rounds and temporarily modify gameplay.
