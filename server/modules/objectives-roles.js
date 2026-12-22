@@ -413,21 +413,18 @@ function processRolePassivesForRoundResult(state, result = {}) {
     const rolledValue = clampInt(target.rolledValue ?? target.value ?? result.value ?? 0, 0, 1000);
     const fateKey = roleFateKeyForValue(rolledValue);
 
-    if (roleId === "gambler" && resultType === "shock") {
-      const points = fateKey === "deathwish" ? 3 : fateKey === "brutal" ? 2 : fateKey === "high" ? 1 : 0;
-      if (points > 0) {
-        incrementPlayerServerStat(state, playerId, "highPlusSurvived", 1);
+    // Everyone can have these objectives, so count them for every role. Only the bonus depends on the role.
+    if (resultType === "shock" && ["high", "brutal", "deathwish"].includes(fateKey)) {
+      incrementPlayerServerStat(state, playerId, "highPlusSurvived", 1);
+      if (roleId === "gambler") {
+        const points = fateKey === "deathwish" ? 3 : fateKey === "brutal" ? 2 : 1;
         addRolePassivePoints(state, playerId, points, roleId, "Gambler passive", { roundNumber, fateKey, rolledValue });
       }
     }
 
-    if (roleId === "cultist" && eventActive) {
+    if (eventActive) {
       incrementPlayerServerStat(state, playerId, "eventCardsExperienced", 1);
-      addRolePassivePoints(state, playerId, 1, roleId, "Cultist passive", { roundNumber, eventId: result.eventId || null });
-    }
-
-    if (roleId === "chaos-agent" && eventActive) {
-      incrementPlayerServerStat(state, playerId, "eventCardsExperienced", 1);
+      if (roleId === "cultist") addRolePassivePoints(state, playerId, 1, roleId, "Cultist passive", { roundNumber, eventId: result.eventId || null });
     }
   }
 

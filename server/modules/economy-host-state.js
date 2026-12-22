@@ -24,23 +24,9 @@ function addPlayerPoints(state, playerId, amount, reason = "award", metadata = {
 function incrementPlayerServerStat(state, playerId, statName, amount = 1) {
   if (!playerId || !statName) return;
   state.playerStats = state.playerStats && typeof state.playerStats === "object" ? state.playerStats : {};
-  const current = state.playerStats[playerId] && typeof state.playerStats[playerId] === "object" ? state.playerStats[playerId] : {};
-  state.playerStats[playerId] = {
-    selected: clampInt(current.selected ?? 0, 0, 1000000),
-    shocked: clampInt(current.shocked ?? 0, 0, 1000000),
-    vibes: clampInt(current.vibes ?? 0, 0, 1000000),
-    safe: clampInt(current.safe ?? 0, 0, 1000000),
-    allTargeted: clampInt(current.allTargeted ?? 0, 0, 1000000),
-    totalIntensity: clampInt(current.totalIntensity ?? 0, 0, 100000000),
-    bodyguards: clampInt(current.bodyguards ?? 0, 0, 1000000),
-    cursesUsed: clampInt(current.cursesUsed ?? 0, 0, 1000000),
-    chaosUsed: clampInt(current.chaosUsed ?? 0, 0, 1000000),
-    tokensBought: clampInt(current.tokensBought ?? 0, 0, 1000000),
-    lastSelectedRound: clampInt(current.lastSelectedRound ?? 0, 0, 1000000),
-    lastShockedRound: clampInt(current.lastShockedRound ?? 0, 0, 1000000),
-    lastVibeRound: clampInt(current.lastVibeRound ?? 0, 0, 1000000)
-  };
-  state.playerStats[playerId][statName] = clampInt(state.playerStats[playerId][statName] ?? 0, 0, 1000000) + clampInt(amount, 1, 999);
+  const stats = normalizePlayerStats(state.playerStats[playerId]);
+  stats[statName] = clampInt(stats[statName] ?? 0, 0, 1000000) + clampInt(amount, 1, 999);
+  state.playerStats[playerId] = stats;
   upsertPlayerStatsDatabase(playerId, state.playerStats[playerId]);
 }
 
