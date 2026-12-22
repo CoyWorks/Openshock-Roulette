@@ -648,14 +648,19 @@ var server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/event-effects/run" && req.method === "POST") {
       if (CONFIG.server?.adminLocalhostOnly !== false && !isLocalRequest(req)) return sendJson(res, 403, { error: "Admin endpoint is localhost only" });
-      try { return sendJson(res, 200, await runEventDeviceEffects(await readBody(req))); }
+      try {
+        const body = await readBody(req);
+        assertGameRoundOpen(body.outputRunToken);
+        return sendJson(res, 200, await runEventDeviceEffects(body));
+      }
       catch (err) { return sendJson(res, 400, { error: err.message }); }
     }
 
     if (url.pathname === "/api/output-run" && req.method === "POST") {
       if (!isLocalRequest(req)) return sendJson(res, 403, { error: "Output runs can only be started on the game computer" });
       await getConfiguredPlayers(null, { includeDisabled: true });
-      return sendJson(res, 200, beginGameRound());
+      try { return sendJson(res, 200, await beginGameRound()); }
+      catch (err) { return sendJson(res, 503, { error: err.message }); }
     }
 
     if (url.pathname === "/api/output-run/end" && req.method === "POST") {

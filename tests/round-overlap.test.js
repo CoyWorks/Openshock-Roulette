@@ -56,10 +56,10 @@ test('the button stays disabled when nobody can play', async () => {
   assert.equal(game.element('spinBtn').disabled, true);
 });
 
-test('two tabs cannot both send output: the newest round wins', async t => {
+test('an unfinished round is replaced and can no longer send output', async t => {
   const server = await startTestServer();
   t.after(() => server.stop());
-  const id = await server.addPlayer('Alice');
+  const id = await server.addPlayer('Alice', { withDevice: false });
   const start = async () => (await server.request('/api/output-run', {})).data;
   const hit = outputRunToken => server.request('/api/control', { id, selectedValue: 5, outputRunToken });
 
@@ -69,24 +69,40 @@ test('two tabs cannot both send output: the newest round wins', async t => {
 
   const second = await start();
   assert.equal(second.replacedRound, true);
-  const refused = await hit(first.outputRunToken);
-  assert.equal(refused.status, 400);
-  assert.match(refused.data.error, /newer round/);
-  const sequence = await server.request('/api/event-effects/run', { effects: [], outputRunToken: first.outputRunToken });
-  assert.equal(sequence.status, 400, 'event effects of the old round are refused as well');
+  assert.equal((await hit(first.outputRunToken)).status, 400);
+  assert.equal((await server.request('/api/event-effects/run', { effects: [], outputRunToken: first.outputRunToken })).status, 400);
   assert.equal((await hit(second.outputRunToken)).status, 200);
 
   await server.request('/api/output-run/end', { outputRunToken: first.outputRunToken });
-  assert.equal((await start()).replacedRound, true, 'an old tab cannot end the round of a newer tab');
+  assert.equal((await hit(second.outputRunToken)).status, 200, 'an old page cannot end a newer round');
 });
 
-test('a finished round is not cancelled by the next one, so its event effects can finish', async t => {
+test('a finished or cancelled round cannot start new output, but Stop still works', async t => {
   const server = await startTestServer();
   t.after(() => server.stop());
-  const { outputRunToken } = (await server.request('/api/output-run', {})).data;
-  await server.request('/api/output-run/end', { outputRunToken });
-  assert.equal((await server.request('/api/output-run', {})).data.replacedRound, false);
-  assert.equal((await server.request('/api/event-effects/run', { effects: [], outputRunToken })).status, 200);
+  const id = await server.addPlayer('Alice', { withDevice: false });
+  for (const close of ['/api/output-run/end', '/api/stop-all']) {
+    const { outputRunToken } = (await server.request('/api/output-run', {})).data;
+    await server.request(close, { outputRunToken });
+    const refused = await server.request('/api/control', { id, selectedValue: 5, outputRunToken });
+    assert.equal(refused.status, 400, close);
+    assert.match(refused.data.error, /has ended/);
+    assert.equal((await server.request('/api/event-effects/run', { effects: [], outputRunToken })).status, 400, close);
+    assert.equal((await server.request('/api/control', { id, mode: 'stop', outputRunToken })).status, 200, close);
+    assert.equal((await server.request('/api/output-run', {})).data.replacedRound, false, 'the next round starts normally');
+    await server.request('/api/stop-all', {});
+  }
+});
+
+test('a new round does not start when the old output could not be stopped', async t => {
+  const server = await startTestServer();
+  t.after(() => server.stop());
+  await server.addPlayer('Alice'); // The stop for this device fails, because the server has no token.
+  await server.request('/api/output-run', {});
+  const refused = await server.request('/api/output-run', {});
+  assert.equal(refused.status, 503);
+  assert.match(refused.data.error, /not every device confirmed the stop/);
+  assert.equal((await server.request('/api/output-run', {})).status, 200, 'the host can try again after checking');
 });
 
 test('every round is closed on the server, also after an error', async () => {

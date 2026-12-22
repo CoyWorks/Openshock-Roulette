@@ -181,7 +181,7 @@ async function beginOutputRun() {
   const res = await fetch("/api/output-run", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Could not start output run");
-  if (data.replacedRound) log("An unfinished round in another tab was cancelled.");
+  if (data.replacedRound) log("An unfinished round was cancelled and its output stopped.");
   return data.outputRunToken;
 }
 

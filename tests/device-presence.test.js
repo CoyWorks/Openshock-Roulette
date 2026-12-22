@@ -208,3 +208,30 @@ test('Intiface device lists preserve healthy generations; remove/add and index r
   r.ctx.cancelPendingOutputRuns();
   assert.notEqual(service.devices.get(7).OSRGeneration, beforeStop, 'Stop All also invalidates delayed browser preview packets');
 });
+
+test('replacing an unfinished round stops its Toy before the new round starts', async () => {
+  const r = runtime();
+  const first = await r.ctx.beginGameRound();
+  assert.equal(r.ctx.startGameToyRun(r.toy, { rolledValue: 30, mode: 'normal', durationMsOverride: 5000, outputRunToken: first.outputRunToken }).started, true);
+  const second = await r.ctx.beginGameRound();
+  assert.equal(second.replacedRound, true);
+  assert.ok(r.sent.some(message => message.StopAllDevices), 'the stop was sent before the new token was returned');
+  const count = r.sent.length;
+  await wait(400);
+  assert.equal(r.sent.slice(count).some(message => !message.StopDeviceCmd), false, 'the old pattern sends no more steps');
+});
+
+test('a sequence that already started finishes after its round, but not after Stop All', async () => {
+  for (const [cancel, expected] of [[false, 2], [true, 1]]) {
+    const r = runtime();
+    const activated = [];
+    r.ctx.activateEventPlayer = async (player, options) => { r.ctx.assertOutputRunActive(options.outputRunToken); activated.push(player.id); };
+    const { outputRunToken } = await r.ctx.beginGameRound();
+    const effects = [{ type: 'sequencePlayers', provider: 'toy', count: 2, delayMs: 250, allowRepeat: true }];
+    await r.ctx.runEventDeviceEffects({ effects, rolledValue: 30, outputRunToken });
+    r.ctx.endGameRound(outputRunToken);
+    if (cancel) r.ctx.cancelPendingOutputRuns();
+    await wait(500);
+    assert.equal(activated.length, expected);
+  }
+});

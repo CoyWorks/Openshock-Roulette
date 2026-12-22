@@ -43,11 +43,14 @@ function beginOutputRun() {
 
 var activeGameRoundToken = null;
 
-// One round at a time across all tabs. The newest round wins, so a closed or reloaded tab never
-// blocks the game: its unfinished round loses its token and cannot send output anymore.
-function beginGameRound() {
+// One round at a time. An unfinished round is usually left behind by a reloaded or closed page, so
+// stop everything it started before the new round may begin, instead of blocking the game.
+async function beginGameRound() {
   const replacedRound = activeGameRoundToken !== null;
-  if (replacedRound) presenceRunTokens.delete(activeGameRoundToken);
+  if (replacedRound) {
+    const stopped = await stopAllGameOutputs([]);
+    if (!stopped.ok) throw new Error("The previous round was cancelled, but not every device confirmed the stop. Check the devices before starting a new round");
+  }
   activeGameRoundToken = beginOutputRun();
   return { outputRunToken: activeGameRoundToken, replacedRound };
 }
@@ -56,10 +59,18 @@ function endGameRound(token) {
   if (token && token === activeGameRoundToken) activeGameRoundToken = null;
 }
 
+// For new requests from the game page. A sequence that already started may finish after its round,
+// so its later steps only use assertOutputRunActive().
+function assertGameRoundOpen(token) {
+  if (token !== null && token !== undefined && token !== activeGameRoundToken) {
+    throw new Error("Output refused: this round has ended or was cancelled");
+  }
+}
+
 function assertOutputRunActive(token) {
   const generation = typeof presenceRunTokens !== 'undefined' ? presenceRunTokens.get(token)?.generation : Number(token);
   if (token !== null && token !== undefined && generation !== outputRunGeneration) {
-    throw new Error("Output run cancelled by Stop All or a newer round");
+    throw new Error("Output run cancelled by Stop All");
   }
 }
 
@@ -548,13 +559,16 @@ function skipEliminatedToy() {
 }
 
 async function activateGamePlayer({ playerId, rolledValue = 0, mode = null, shockDurationMs = null, exclusive = true, outputRunToken = null } = {}) {
-  if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
-  assertOutputRunActive(outputRunToken);
+  const requestedMode = String(mode || "").toLowerCase();
+  // Stop must always work, also with a token from an old or cancelled round.
+  if (requestedMode !== "stop") {
+    if (typeof capturePresenceRun === 'function' && outputRunToken == null) outputRunToken = beginOutputRun();
+    assertOutputRunActive(outputRunToken);
+  }
   const id = String(playerId || "");
   if (!id) throw new Error("Missing player id");
   const player = await resolveConfiguredPlayer(id);
   if (!player) throw new Error("Unknown player or device id");
-  const requestedMode = String(mode || "").toLowerCase();
   if (requestedMode === "stop") {
     const providers = await stopGamePlayerOutputs(player);
     return {
@@ -622,6 +636,7 @@ handleControl = async function handleUnifiedGameControl(req, res) {
   const id = String(body.playerId || body.id || "");
   if (!id) return sendJson(res, 400, { error: "Missing player id" });
   try {
+    if (String(body.mode || "").toLowerCase() !== "stop") assertGameRoundOpen(body.outputRunToken);
     const result = await activateGamePlayer({
       playerId: id,
       rolledValue: body.selectedValue ?? body.rolledValue ?? 0,
