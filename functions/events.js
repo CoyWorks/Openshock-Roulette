@@ -204,7 +204,7 @@ function cardAffects(card, wheel) {
     "forceLeastVibedTarget", "forceMostVibedTarget", "forceLowestIntensityTarget", "forceHighestIntensityTarget",
     "forceLongestNotSelectedTarget", "forceLongestNotShockedTarget", "forceTargetBySelector",
     "multiplyTargetWeight", "disableTargetType", "addVirtualTarget", "sharePain", "bodyguard", "duel", "groupVoteTarget",
-    "chooseTargetByTarget", "targetChoosesOpponent"
+    "chooseTargetByTarget", "targetChoosesOpponent", "mutualDestruction"
   ];
   const fateEffects = [
     "forceVibrateOnly", "forceControlType", "disableFate", "multiplyFateWeight", "capFateMax",
@@ -422,7 +422,7 @@ function applyEventEffects(card, roundState) {
     if (effect.type === "doubleTarget") roundState.extraRandomTargets = Math.max(roundState.extraRandomTargets || 0, 1);
     if (effect.type === "addRandomTargets") roundState.extraRandomTargets = Math.max(roundState.extraRandomTargets || 0, Math.max(1, Number(effect.count || 1)));
 
-    if (["sharePain", "bodyguard", "duel", "chooseFateByTarget", "chooseTargetByTarget", "targetChoosesOpponent", "lastWords"].includes(effect.type)) {
+    if (["sharePain", "mutualDestruction", "bodyguard", "duel", "chooseFateByTarget", "chooseTargetByTarget", "targetChoosesOpponent", "lastWords"].includes(effect.type)) {
       roundState.postTargetEffects.push(effect);
     }
 
@@ -506,7 +506,7 @@ async function resolvePostTargetEffects(roundState, targetPicked, targets) {
       hideEventOverlay();
     }
 
-    if (effect.type === "sharePain" || effect.type === "chooseTargetByTarget") {
+    if (["sharePain", "mutualDestruction", "chooseTargetByTarget"].includes(effect.type)) {
       const pickerName = primary?.name || "Target";
       showEventOverlay(roundState.card, `${pickerName} must choose another player.`);
       const candidates = activeShockers().filter(s => !targets.some(t => t.id === s.id));
